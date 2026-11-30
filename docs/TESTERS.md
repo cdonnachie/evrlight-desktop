@@ -102,7 +102,10 @@ that has not been tried yet, so back up first.
 
 ## Reporting problems
 
-Open an issue on the repository. The most useful reports say what you did,
+For anything that looks like a security problem, follow
+[`SECURITY.md`](../SECURITY.md) instead of opening a public issue.
+
+For everything else, open an issue on the repository. The most useful reports say what you did,
 what you expected, what happened, and include the text of the History panel
 from the purchase or sale.
 

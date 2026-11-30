@@ -250,6 +250,7 @@ funds. See [`docs/RECOVERY.md`](docs/RECOVERY.md).
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | What is not verified, not built, or not safe yet |
 | [`docs/TESTERS.md`](docs/TESTERS.md) | For people trying a downloaded build |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | How a test release is built, signed and published |
+| [`SECURITY.md`](SECURITY.md) | What to report privately, and how |
 
 ## Repository layout
 
