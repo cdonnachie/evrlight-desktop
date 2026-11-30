@@ -8,8 +8,8 @@ Windows 11 Pro, Rust 1.93.1, Node 24.14.1. How to repeat each tier:
 
 | Tier | What it exercises | Result |
 |---|---|---|
-| 1. Rust unit and scenario tests (no network, no nodes) | 156 in `evrlight-core`, 18 in `src-tauri` | **174 passed, 0 failed** |
-| 2. Frontend unit tests | formatting, labels, stepper and filter logic, built-in node status wording, channel form checks, payment wording, price-suggestion form and ordering, route wording, backup wording, wallet-transaction wording, channel estimate | **94 passed, 0 failed** |
+| 1. Rust unit and scenario tests (no network, no nodes) | 159 in `evrlight-core`, 18 in `src-tauri` | **177 passed, 0 failed** |
+| 2. Frontend unit tests | formatting, labels, stepper and filter logic, built-in node status wording, channel form checks, payment wording, price-suggestion form and ordering, route wording, backup wording, wallet-transaction wording, channel estimate, which rows the Sell screen puts away | **96 passed, 0 failed** |
 | 3. Reference implementation's own JavaScript vs. our output | 9 checks, plus decryption in the other direction | **9 of 9 passed; reverse decryption correct** |
 | 4. Real Evrmore Core, regtest: **2.0.0test1** (what testnet runs; "tolls" active) and 1.1.0 | wallet, indexes, consensus, mempool | **7 passed, 0 failed** on 2.0.0test1; 6 of 6 on 1.1.0 before the seventh test existed |
 | 5. Real LND 0.21.8 ×2 on Bitcoin Core 32.1, regtest; with tier 4's Evrmore 2.0.0test1 node and a local relay | hold invoices, payments, TLS, macaroons; complete swap; complete refund; a hold timing out | **7 passed, 0 failed** (the first six also passed on btcd 0.27.0) |
@@ -195,7 +195,7 @@ typing into them); every screen at every window size; the installer bundles.
 ## Frontend
 
 `npm run build`: TypeScript reports no errors; the production bundle is one
-script and one stylesheet with no inline script. `npm test`: 94 passed. The
+script and one stylesheet with no inline script. `npm test`: 96 passed. The
 interface was reviewed screen by screen in a browser against a labelled demo
 backend that exists only in development builds, in light and dark themes at
 two window sizes.
@@ -300,6 +300,49 @@ listing this application's `EVRLIGHT_TEST` offer with the right rate and
 quantity range. That is the first time other software has displayed one of
 its listings. Nobody has yet bought through that page.
 
+## Defects found after the first sale of a one-of-one asset
+
+Found 2026-11-30 by the project owner, an hour after selling the only unit
+of a unique asset (tier 1 then 176 of 176, tier 2 94 of 94).
+
+| What was seen | Cause | Now |
+|---|---|---|
+| The listing still read "Active" with "waiting for the asset to become spendable" | The application waited for stock indefinitely and had no notion of a listing being finished by its sales | A listing that has sold something, holds less than its smallest lot and has no sale under way ends as **Sold out**. One that has never sold anything keeps waiting; one whose sale could still be refunded is not ended. It is not reopened if stock arrives later |
+| The sold offer showed as merely "Stale" in a copy started after the sale, and so could be asked for again (to no answer) | The status kind is replaceable: on the relay "offer_taken" had been replaced by the later "buyer_invoice_settled", which the application ignored | Every status note is read. Settled or delivered shows as **Sold**; any other note newer than the offer shows as Taken |
+| The announcement note stayed up | The deletion request was sent once, as the application was starting and before a relay was connected, and never again | A finished listing keeps asking until a relay accepts the request, and records that it did |
+| Two unpaid purchases appeared above a completed one in Activity, as if they came after it | The list shows and sorts by "last change", which a retry after a connection problem also updates | A "Started" column was added and the heading says what "last change" means |
+
+Tests: `a_listing_ends_as_sold_out_when_the_last_of_the_asset_is_sold` (a
+one-of-one sold over a relay: not ended while the sale could be refunded,
+ended after it, the note retracted, never offered again, a late arrival sees
+"Sold"; a listing with stock left reopens; one that never sold keeps
+waiting), `whichever_status_note_survives_on_the_relay_still_closes_the_offer`,
+`listing_ends_as_sold_out_instead_of_offering_what_it_cannot_deliver`
+(previously asserted the old waiting behaviour), and the announcement test
+now withdraws with both relays down and checks that exactly one deletion
+request is published after they return.
+
+A fifth, the same hour: the "Age" of a price suggestion made hours earlier
+kept reading a few seconds, because it was the time of the last five-minute
+re-send. The suggestion now carries when it was first made
+(`a_suggestion_says_since_when_it_has_stood_within_limits`, and the relay
+test checks that a re-send and a repeat keep that time while a changed price
+resets it), and the list shows "asking for" and "refreshed" separately. A
+suggestion stored before this change has no such time and counts from the
+next start of the application. Not looked at on screen.
+
+The Sell screen now leaves out withdrawn and expired listings and cancelled
+sales unless asked (tier 2 then 96 of 96). Seen in the browser with demo
+data: two listings and one sale hidden with a count beside each switch, a
+sale still being cancelled and one needing attention left in view, and the
+new Started column in Activity.
+
+On the public relay, read-only, after the owner's copy restarted with the
+fix: a deletion request from the seller identity naming the sold asset's
+note was present, and that note was gone. The reference relay therefore
+does honour deletion requests; the note for a listing still on sale was
+untouched. The Activity screen was not looked at.
+
 ## A defect found in use: "can send" was overstated
 
 Found 2026-11-30 by the project owner. A buyer's copy said its built-in node
@@ -385,7 +428,13 @@ Added 2026-11-30 (tier 1 then 173 of 173, tier 2 92 of 92).
 Not done: running either installer (an attempt to install the setup program
 silently for this check was not permitted, and was not retried another way);
 any signed build; the signature check and upload paths of the release
-script; either GitHub workflow; anything on macOS or Linux.
+script; anything on macOS or Linux.
+
+Both GitHub workflows have since run on the pushed repository. The test
+workflow passed on a clean Windows runner. The tag workflow ran for
+`v0.1.0`: its tag-and-version check and both test suites passed, and its
+last step found a release already made by hand for that tag and left it
+alone. It has not yet been seen to create the draft pre-release itself.
 
 ## Announcing a listing in an ordinary note
 

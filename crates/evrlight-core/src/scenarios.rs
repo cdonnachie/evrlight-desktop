@@ -1152,7 +1152,7 @@ async fn withdrawing_a_listing_does_not_abandon_a_sale_in_progress() {
 }
 
 #[tokio::test]
-async fn listing_waits_for_stock_instead_of_offering_what_it_cannot_deliver() {
+async fn listing_ends_as_sold_out_instead_of_offering_what_it_cannot_deliver() {
     let w = World::new();
     let mut new = World::new_listing();
     new.min_quantity = 60.0;
@@ -1170,10 +1170,17 @@ async fn listing_waits_for_stock_instead_of_offering_what_it_cannot_deliver() {
     w.chain.mine(1);
     w.seller.tick().await;
     assert_eq!(w.seller_swap().state, SellerState::Completed);
-    // 40 left, but the listing sells in lots of 60.
+    // 40 left, but the listing sells in lots of 60: there is nothing more it
+    // can sell, so it ends rather than staying up with no offer behind it.
     let after = w.listing(&listing.id);
-    assert!(after.current_offer_id.is_none());
-    assert!(after.note.unwrap().contains("Waiting for TICKET"));
+    assert_eq!(after.status, ListingStatus::SoldOut);
+    assert!(after.current_offer_id.is_none() && after.note.is_none());
+    assert_eq!(w.transport.offers.lock().unwrap().len(), 1);
+    // It stays ended, and is not offered again even if stock arrives later.
+    w.chain.fund_asset(&w.wallet.address(), "TICKET", 100 * COIN, 0);
+    w.chain.mine(1);
+    w.seller.tick().await;
+    assert_eq!(w.listing(&listing.id).status, ListingStatus::SoldOut);
     assert_eq!(w.transport.offers.lock().unwrap().len(), 1);
 }
 

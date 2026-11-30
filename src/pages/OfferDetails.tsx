@@ -37,6 +37,7 @@ type AddressState =
 
 const BLOCKED_REASON: Partial<Record<MarketOffer["availability"], string>> = {
   taken: "Another buyer has taken this listing. It cannot be started.",
+  sold: "This offer has been sold. If the seller has more, it will be listed again.",
   withdrawn: "The seller has withdrawn this listing. It cannot be started.",
   expired: "This listing has expired. It cannot be started.",
 };

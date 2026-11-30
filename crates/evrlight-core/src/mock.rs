@@ -434,7 +434,8 @@ impl SellerWallet for MockWallet {
 
     async fn asset_balances(&self) -> Result<Vec<(String, u64)>> {
         let mut totals: HashMap<String, u64> = HashMap::new();
-        for u in self.spendable() {
+        // Unconfirmed outputs count too, as they do in Evrmore Core's `listmyassets`.
+        for u in self.chain.utxos_of(&self.address, false) {
             if let Some(a) = OutputScript::parse(&u.script_pubkey)?.asset {
                 *totals.entry(a.name).or_default() += a.amount;
             }

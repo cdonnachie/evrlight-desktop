@@ -766,6 +766,7 @@ fn takeable_offer(rt: &Runtime, publisher: &str, offer_id: &str) -> CmdResult<Ma
     match offer.availability {
         Availability::Open | Availability::Stale => Ok(offer),
         Availability::Taken => Err("Another buyer is taking this offer right now. It may reopen shortly.".into()),
+        Availability::Sold => Err("This offer has been sold. If the seller has more, it will be listed again.".into()),
         Availability::Withdrawn => Err("The seller has withdrawn this listing.".into()),
         Availability::Expired => Err("This listing has expired.".into()),
     }

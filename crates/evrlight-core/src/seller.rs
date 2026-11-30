@@ -112,6 +112,9 @@ pub enum ListingStatus {
     Paused,
     Cancelled,
     Expired,
+    /// Ended by itself: after at least one sale, the wallet no longer holds
+    /// enough of the asset for another.
+    SoldOut,
 }
 
 /// Something a seller has put up for sale. A listing outlives individual
@@ -151,6 +154,10 @@ pub struct Listing {
     /// What that announcement can be retracted by, once it has been made.
     #[serde(default)]
     pub announcement_id: Option<String>,
+    /// The announcement has been asked to be taken down, and the request got
+    /// through. Until then a finished listing keeps trying.
+    #[serde(default)]
+    pub announcement_retracted: bool,
 }
 
 impl Record for Listing {
@@ -588,6 +595,7 @@ impl SellerEngine {
             sales_completed: 0,
             announce: new.announce,
             announcement_id: None,
+            announcement_retracted: false,
         };
         self.save_listing(&listing)?;
         self.note(&listing.id, &format!("Listing created for {}.", listing.asset_name));
@@ -613,7 +621,7 @@ impl SellerEngine {
                 tracing::warn!("could not announce withdrawal: {e}");
             }
         }
-        self.retract_announcement(&listing).await;
+        self.retract_announcement(&mut listing).await;
         Ok(listing)
     }
 
@@ -643,7 +651,7 @@ impl SellerEngine {
             if let Some(offer) = open {
                 let _ = self.transport.publish_status(&listing, &offer, StatusNote::OfferWithdrawn, None).await;
             }
-            self.retract_announcement(&listing).await;
+            self.retract_announcement(&mut listing).await;
             return Ok(listing);
         }
         if self.busy_swap(&listing.id)?.is_some() {
@@ -660,8 +668,25 @@ impl SellerEngine {
                 .filter_map(|u| crate::evr::OutputScript::parse(&u.script_pubkey).ok()?.asset.map(|a| a.amount))
                 .sum();
             if spendable < min_units {
+                // Nothing to sell this minute. Either the rest is change from
+                // the last sale that has not confirmed yet, or a sale is
+                // under way that could still hand the asset back, or it is
+                // simply gone. Only the last ends the listing, and only once
+                // it has sold something: a listing that never had stock may
+                // be waiting for a delivery.
+                let held = self.wallet.asset_balances().await?.into_iter().find(|(name, _)| *name == listing.asset_name).map_or(0, |(_, amount)| amount);
+                let sale_under_way = self.store.list_active::<SellerSwap>()?.iter().any(|s| s.listing_id == listing.id);
+                if listing.sales_completed > 0 && held < min_units && !sale_under_way {
+                    listing.status = ListingStatus::SoldOut;
+                    listing.current_offer_id = None;
+                    listing.note = None;
+                    self.save_listing(&listing)?;
+                    self.note(&listing.id, &format!("Sold out: the wallet no longer holds enough {} for another sale.", listing.asset_name));
+                    self.retract_announcement(&mut listing).await;
+                    return Ok(listing);
+                }
                 let note = format!(
-                    "Waiting for {} to become spendable in the wallet (sold out, or change from the last sale is unconfirmed).",
+                    "Waiting for {} to become spendable in the wallet (change from the last sale is unconfirmed, or the wallet does not hold enough).",
                     listing.asset_name
                 );
                 if listing.note.as_deref() != Some(note.as_str()) {
@@ -703,12 +728,21 @@ impl SellerEngine {
         Ok(listing)
     }
 
-    /// Ask for a finished listing's announcement to be taken down, if it had one.
-    async fn retract_announcement(&self, listing: &Listing) {
-        if let Some(id) = &listing.announcement_id {
-            if let Err(e) = self.transport.retract_announcement(listing, id).await {
-                tracing::warn!("could not retract the listing's announcement: {e}");
+    /// Ask for a finished listing's announcement to be taken down, if it
+    /// had one and that has not already been done. If the request does not
+    /// get through (the relays may be unreachable at that moment), nothing
+    /// is recorded and [`Self::tick`] tries again later.
+    async fn retract_announcement(&self, listing: &mut Listing) {
+        let Some(id) = listing.announcement_id.clone().filter(|_| !listing.announcement_retracted) else { return };
+        match self.transport.retract_announcement(listing, &id).await {
+            Ok(()) => {
+                listing.announcement_retracted = true;
+                if let Err(e) = self.save_listing(listing) {
+                    tracing::warn!("could not record that the announcement was retracted: {e}");
+                }
+                self.note(&listing.id, "Asked relays to delete the public note.");
             }
+            Err(e) => tracing::warn!("could not retract the listing's announcement yet: {e}"),
         }
     }
 
@@ -900,6 +934,20 @@ impl SellerEngine {
         for listing in listings {
             if let Err(e) = self.step_listing(&listing.id).await {
                 tracing::warn!(listing = %listing.id, "listing step failed: {e}");
+            }
+        }
+        // Finished listings whose public note has not been taken down yet:
+        // the relays may have been out of reach when the listing ended.
+        let finished: Vec<Listing> = self.store.list().unwrap_or_default();
+        for listing in finished {
+            if listing.status == ListingStatus::Active || listing.announcement_id.is_none() || listing.announcement_retracted {
+                continue;
+            }
+            let _g = self.guard.lock().await;
+            if let Ok(mut current) = self.store.require::<Listing>(&listing.id) {
+                if current.status != ListingStatus::Active {
+                    self.retract_announcement(&mut current).await;
+                }
             }
         }
     }

@@ -24,10 +24,17 @@ import {
   parseDecimal,
   parseWholeNumber,
 } from "../lib/format";
-import { LISTING_STATUS_LABEL, LISTING_STATUS_TONE, SELLER_STATE_LABEL, sellerTone } from "../lib/labels";
+import {
+  LISTING_STATUS_LABEL,
+  LISTING_STATUS_TONE,
+  SELLER_STATE_LABEL,
+  listingIsPutAway,
+  saleIsPutAway,
+  sellerTone,
+} from "../lib/labels";
 import { keyForDisplay, shortKey } from "../lib/offers";
 import { SUGGESTION_EVR, listingFromSuggestion, sortSuggestions, type ListingPrefill } from "../lib/suggestions";
-import { useAction, useApp, useBackend, useLoad, useNow } from "../state/services";
+import { useAction, useApp, useBackend, useLoad, useNow, useViewPreference } from "../state/services";
 
 const STAY_ONLINE =
   "Your computer, Evrmore node and Lightning node must stay on and connected while a listing is active and until every sale has finished. Closing the window, sleep, shutdown or losing the connection stops sales, and can prevent a payment from being collected or an asset from being reclaimed in time. Listings stay visible on relays for a while after you go offline.";
@@ -477,8 +484,22 @@ function ListingRow({ listing, now, onChanged }: { listing: Listing; now: number
 }
 
 function Listings({ listings, now, onChanged }: { listings: Listing[]; now: number; onChanged: () => void }) {
-  const sorted = [...listings].sort((a, b) => b.created_at - a.created_at);
+  const [hide, setHide] = useViewPreference<boolean>("sell.hidePutAwayListings", true);
+  const all = [...listings].sort((a, b) => b.created_at - a.created_at);
+  const putAway = all.filter((l) => listingIsPutAway(l.status)).length;
+  const sorted = hide ? all.filter((l) => !listingIsPutAway(l.status)) : all;
   return (
+    <>
+    <div className="list-tools">
+      <Check checked={hide} onChange={setHide}>
+        Hide withdrawn and expired
+      </Check>
+      {hide && putAway > 0 ? (
+        <span className="small muted" role="status">
+          {putAway} hidden.
+        </span>
+      ) : null}
+    </div>
     <div className="rows rows-listings">
       <div className="row-head" aria-hidden="true">
         <span>Asset</span>
@@ -490,7 +511,9 @@ function Listings({ listings, now, onChanged }: { listings: Listing[]; now: numb
         <span />
       </div>
       {sorted.length === 0 ? (
-        <p className="empty">You have no listings. Publish one with the form above.</p>
+        <p className="empty">
+          {all.length === 0 ? "You have no listings. Publish one with the form above." : "No listings are running. The withdrawn and expired ones are hidden."}
+        </p>
       ) : (
         <ul>
           {sorted.map((l) => (
@@ -499,13 +522,28 @@ function Listings({ listings, now, onChanged }: { listings: Listing[]; now: numb
         </ul>
       )}
     </div>
+    </>
   );
 }
 
 function Sales({ sales, now }: { sales: SellerSwap[]; now: number }) {
   const { go } = useApp();
-  const sorted = [...sales].sort((a, b) => b.updated_at - a.updated_at);
+  const [hide, setHide] = useViewPreference<boolean>("sell.hidePutAwaySales", true);
+  const all = [...sales].sort((a, b) => b.updated_at - a.updated_at);
+  const putAway = all.filter(saleIsPutAway).length;
+  const sorted = hide ? all.filter((s) => !saleIsPutAway(s)) : all;
   return (
+    <>
+    <div className="list-tools">
+      <Check checked={hide} onChange={setHide}>
+        Hide cancelled
+      </Check>
+      {hide && putAway > 0 ? (
+        <span className="small muted" role="status">
+          {putAway} hidden: called off before anything was collected. They are all still under Activity.
+        </span>
+      ) : null}
+    </div>
     <div className="rows rows-sales">
       <div className="row-head" aria-hidden="true">
         <span>Asset</span>
@@ -515,7 +553,9 @@ function Sales({ sales, now }: { sales: SellerSwap[]; now: number }) {
         <span className="right">Last change</span>
       </div>
       {sorted.length === 0 ? (
-        <p className="empty">No sales yet. A sale appears here when a buyer takes one of your listings.</p>
+        <p className="empty">
+          {all.length === 0 ? "No sales yet. A sale appears here when a buyer takes one of your listings." : "No sales to show. The cancelled ones are hidden."}
+        </p>
       ) : (
         <ul>
           {sorted.map((s) => (
@@ -537,6 +577,7 @@ function Sales({ sales, now }: { sales: SellerSwap[]; now: number }) {
         </ul>
       )}
     </div>
+    </>
   );
 }
 
@@ -569,10 +610,10 @@ function SuggestionRow({
           <span className="sr-only">From key </span>
           {shortKey(suggestion.publisher)}
         </span>
-        <span className="num right muted">
-          <span className="sr-only">Refreshed </span>
-          {formatAge(suggestion.age_secs)}
-          <span className="sr-only"> ago</span>
+        <span className="num right">
+          <span className="sr-only">Asking for </span>
+          {formatAge(suggestion.asked_secs ?? suggestion.age_secs)}
+          <span className="cell-sub">refreshed {formatAge(suggestion.age_secs)} ago</span>
         </span>
         <span className="right">
           {suggestion.mine ? null : held && onUse ? (
@@ -597,7 +638,8 @@ function BuyerSuggestions({ held, onUse }: { held: string[]; onUse?: (prefill: L
       <h2 className="section-title">What buyers are asking for</h2>
       <p className="small muted">
         Price suggestions seen on your relays. Anyone can publish any number of these, under any key, at no cost. They
-        are not offers: nobody has committed to buy, and they may not be genuine. To answer one you publish an ordinary
+        are not offers: nobody has committed to buy, and they may not be genuine. “Asking for” is how long the asker says the suggestion has stood; “refreshed” is when their
+        application last re-sent it, which it does every few minutes while it is running. To answer one you publish an ordinary
         listing, which anyone may then take.
       </p>
       {suggestions.error ? (
@@ -614,7 +656,7 @@ function BuyerSuggestions({ held, onUse }: { held: string[]; onUse?: (prefill: L
             <span className="right">Suggested price</span>
             <span className="right">Quantity</span>
             <span>From key</span>
-            <span className="right">Age</span>
+            <span className="right">Asking for</span>
             <span />
           </div>
           {sorted.length === 0 ? (

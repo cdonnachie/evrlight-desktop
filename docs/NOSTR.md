@@ -358,6 +358,15 @@ What this application does with them:
   supply ceiling. Anything else is counted and dropped. An older event never
   replaces a newer one from the same key, so a cleared suggestion cannot be
   brought back by a relay replaying its predecessor.
+- **`time_utc` means something different here.** The reference page stamps
+  each re-send with the current time. This application writes the time the
+  suggestion was first made with its present terms, and keeps it through
+  re-sends, so a reader can tell a wish that has stood for hours from one
+  made a moment ago. When reading, it is taken as the asker's own claim:
+  ignored if it is later than the event or not in the shape JavaScript's
+  `toISOString` produces, and capped at 30 days before the event. The Sell
+  screen shows both: "asking for" (this) and "refreshed" (the event's own
+  time, which stays small for as long as the asker's application runs).
 - **The `network` tag is this application's addition.** The content has no
   network field and the kind is shared by regtest and testnet instances of
   this application. An untagged suggestion is taken to be for testnet (that

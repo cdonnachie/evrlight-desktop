@@ -46,6 +46,10 @@ there.
    ```
 
    GitHub Actions tests the tagged commit and opens the draft pre-release.
+   Create the tag with git as shown, not through "Draft a new release" on
+   GitHub: a release made there first is published at once, without the
+   notes template or the pre-release mark, and the workflow will not
+   replace it.
 3. On the release computer, on that same commit, with the signing key
    available (a cloud or token certificate usually needs its own application
    signed in first):
@@ -95,10 +99,12 @@ build folder.
   relay, refuses commands outside its allow-list, and opens a second profile
   from Settings; `tools\release.ps1` in `-Unsigned` mode under Windows
   PowerShell 5.1, including its signature report and checksum file.
+- **Run on GitHub:** the test workflow on a push, and the tag workflow on a
+  version tag: its version check and both test suites passed, and it left an
+  existing release for that tag alone, as designed.
 - **Not tried:** running either installer; a signed build (the signing step
-  has never been run for this project); the upload step; either GitHub
-  workflow (they have never run, because the repository had not been pushed
-  when they were written).
+  has never been run for this project); the upload step; the tag workflow
+  creating the draft itself.
 
 ## Other platforms
 

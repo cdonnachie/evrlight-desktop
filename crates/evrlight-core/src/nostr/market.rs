@@ -64,6 +64,8 @@ pub enum Availability {
     Stale,
     Expired,
     Taken,
+    /// A sale under this offer completed.
+    Sold,
     Withdrawn,
 }
 
@@ -93,16 +95,30 @@ pub struct MarketSuggestion {
     pub sats_per_unit: f64,
     /// Published by this application instance.
     pub mine: bool,
-    /// Seconds since it was last refreshed.
+    /// Seconds since it was last refreshed. Small for as long as the
+    /// asker's application is running, however old the suggestion is.
     pub age_secs: u64,
+    /// Seconds for which the asker says the suggestion has stood.
+    pub asked_secs: u64,
     pub client: Option<String>,
+}
+
+/// One of this instance's own suggestions as kept between runs.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct StoredSuggestion {
+    #[serde(flatten)]
+    suggestion: PriceSuggestion,
+    /// When it was first made with these terms. Zero if kept by a build that
+    /// did not record it.
+    #[serde(default)]
+    since: u64,
 }
 
 #[derive(Default)]
 struct Book {
     /// Newest offer per publisher key (the offer kind is replaceable).
     offers: HashMap<String, OfferEvent>,
-    /// Offer ids closed by their own publisher: id -> (publisher, status, when).
+    /// The newest status note about each offer id: id -> (publisher, status, when).
     closed: HashMap<String, (String, String, u64)>,
     profiles: HashMap<String, Profile>,
     /// The whole content of each profile above, as its owner published it.
@@ -334,10 +350,12 @@ impl Marketplace {
     }
 
     fn record_status(&self, status: StatusEvent) {
-        if !status.closes_offer() {
-            return;
-        }
         let mut book = self.book.lock().unwrap();
+        // Every status is remembered, not only "taken" and "withdrawn": the
+        // status kind is replaceable, so on a relay a later note (paid,
+        // settled, never paid) takes the place of "offer_taken", and anyone
+        // who connects afterwards is shown only that later note.
+        //
         // Remember it keyed by its author. It only takes effect on an offer
         // published by that same key, so a third party cannot close someone
         // else's offer, and a status that arrives before its offer still applies.
@@ -412,9 +430,19 @@ impl Marketplace {
 
     fn describe(&self, book: &Book, offer: &OfferEvent, mine: &[String], now: u64) -> MarketOffer {
         let closed = book.closed.get(&offer.offer.offer_id).filter(|(publisher, _, _)| *publisher == offer.publisher);
-        let availability = match closed {
-            Some((_, status, _)) if status == "offer_withdrawn" => Availability::Withdrawn,
-            Some(_) => Availability::Taken,
+        let from_status = closed.and_then(|(_, status, at)| match status.as_str() {
+            "offer_withdrawn" => Some(Availability::Withdrawn),
+            "offer_taken" => Some(Availability::Taken),
+            "buyer_invoice_settled" | "purchase_delivered" => Some(Availability::Sold),
+            // Any other note about this offer (paid, never paid, funding
+            // failed, something newer) means a buyer took it. A seller who
+            // has put the very same offer up again since then has an offer
+            // event newer than the note, and that wins.
+            _ if *at >= offer.created_at => Some(Availability::Taken),
+            _ => None,
+        });
+        let availability = match from_status {
+            Some(availability) => availability,
             None if offer.is_expired(now) => Availability::Expired,
             None if offer.is_stale(now) => Availability::Stale,
             None => Availability::Open,
@@ -488,6 +516,7 @@ impl Marketplace {
                     mine: my_keys.get(&event.publisher) == Some(&suggestion.coin),
                     suggestion,
                     age_secs: now.saturating_sub(event.created_at),
+                    asked_secs: now.saturating_sub(event.asked_at),
                     client: event.client.clone(),
                 })
             })
@@ -499,7 +528,12 @@ impl Marketplace {
     /// The price suggestions this instance is broadcasting: at most one per
     /// coin, in coin order.
     pub fn my_suggestions(&self) -> Vec<PriceSuggestion> {
-        let stored: Vec<PriceSuggestion> = match self.store.kv_get(SUGGESTIONS_KV).ok().flatten() {
+        self.stored_suggestions().into_iter().map(|s| s.suggestion).collect()
+    }
+
+    /// The same, each with the time it was first made.
+    fn stored_suggestions(&self) -> Vec<StoredSuggestion> {
+        let stored: Vec<StoredSuggestion> = match self.store.kv_get(SUGGESTIONS_KV).ok().flatten() {
             Some(raw) => serde_json::from_str(&raw).unwrap_or_default(),
             // An earlier build kept one suggestion; carry it over.
             None => self
@@ -507,24 +541,24 @@ impl Marketplace {
                 .kv_get(SINGLE_SUGGESTION_KV)
                 .ok()
                 .flatten()
-                .and_then(|raw| serde_json::from_str::<PriceSuggestion>(&raw).ok())
+                .and_then(|raw| serde_json::from_str::<StoredSuggestion>(&raw).ok())
                 .into_iter()
                 .collect(),
         };
-        let mut out: Vec<PriceSuggestion> = stored.into_iter().filter(|s| s.check().is_ok()).collect();
-        out.sort_by(|a, b| a.coin.cmp(&b.coin));
-        out.dedup_by(|a, b| a.coin == b.coin);
+        let mut out: Vec<StoredSuggestion> = stored.into_iter().filter(|s| s.suggestion.check().is_ok()).collect();
+        out.sort_by(|a, b| a.suggestion.coin.cmp(&b.suggestion.coin));
+        out.dedup_by(|a, b| a.suggestion.coin == b.suggestion.coin);
         out.truncate(MAX_OWN_SUGGESTIONS);
         out
     }
 
-    fn save_suggestions(&self, list: &[PriceSuggestion]) -> Result<()> {
+    fn save_suggestions(&self, list: &[StoredSuggestion]) -> Result<()> {
         self.store.kv_set(SUGGESTIONS_KV, &serde_json::to_string(list)?)
     }
 
-    /// Sign and send the suggestion for `coin` (or, with `None`, the event
-    /// that clears it). Returns how many relays accepted it.
-    async fn send_suggestion(&self, coin: &str, suggestion: Option<&PriceSuggestion>) -> Result<usize> {
+    /// Sign and send the suggestion for `coin`, standing since `since` (or,
+    /// with `None`, the event that clears it). Returns how many relays accepted it.
+    async fn send_suggestion(&self, coin: &str, suggestion: Option<&PriceSuggestion>, since: u64) -> Result<usize> {
         // A replaceable event only replaces an older one, so two sent within
         // the same second are given different times.
         let at = {
@@ -532,7 +566,7 @@ impl Marketplace {
             *last = self.now().max(*last + 1);
             *last
         };
-        let event = self.suggestion_signer(coin).sign(events::suggestion_draft(self.network, suggestion, at)).await?;
+        let event = self.suggestion_signer(coin).sign(events::suggestion_draft_since(self.network, suggestion, since, at)).await?;
         // Relays do not echo our own events back, so record it directly.
         if let Ok(parsed) = events::parse_suggestion(&event, self.network, at) {
             self.record_suggestion(parsed);
@@ -546,41 +580,55 @@ impl Marketplace {
     /// [`Self::resend_suggestions`] either way.
     pub async fn publish_suggestion(&self, suggestion: PriceSuggestion) -> Result<usize> {
         suggestion.check()?;
-        let mut list = self.my_suggestions();
-        match list.iter().position(|s| s.coin == suggestion.coin) {
-            Some(i) => list[i] = suggestion.clone(),
+        let mut list = self.stored_suggestions();
+        // Asking for the same thing again does not make it a new wish; a
+        // changed price or quantity does.
+        let mut entry = StoredSuggestion { suggestion: suggestion.clone(), since: self.now() };
+        match list.iter().position(|s| s.suggestion.coin == suggestion.coin) {
+            Some(i) => {
+                if list[i].suggestion == suggestion && list[i].since > 0 {
+                    entry.since = list[i].since;
+                }
+                list[i] = entry.clone();
+            }
             None if list.len() >= MAX_OWN_SUGGESTIONS => {
                 return Err(Error::validation(format!(
                     "at most {MAX_OWN_SUGGESTIONS} price suggestions can be kept going at once; stop one of them first"
                 )));
             }
-            None => list.push(suggestion.clone()),
+            None => list.push(entry.clone()),
         }
         self.save_suggestions(&list)?;
-        self.send_suggestion(&suggestion.coin, Some(&suggestion)).await
+        self.send_suggestion(&suggestion.coin, Some(&suggestion), entry.since).await
     }
 
     /// Stop broadcasting the suggestion for `coin`. Tells relays it is
     /// cleared; where that does not arrive, it lapses by itself once it is no
     /// longer refreshed.
     pub async fn clear_suggestion(&self, coin: &str) -> Result<()> {
-        let mut list = self.my_suggestions();
+        let mut list = self.stored_suggestions();
         let before = list.len();
-        list.retain(|s| s.coin != coin);
+        list.retain(|s| s.suggestion.coin != coin);
         if list.len() == before {
             return Ok(());
         }
         self.save_suggestions(&list)?;
-        self.send_suggestion(coin, None).await?;
+        self.send_suggestion(coin, None, 0).await?;
         Ok(())
     }
 
     /// Send every stored suggestion again so that none goes stale. Returns
     /// how many there were.
     pub async fn resend_suggestions(&self) -> Result<usize> {
-        let list = self.my_suggestions();
-        for suggestion in &list {
-            self.send_suggestion(&suggestion.coin, Some(suggestion)).await?;
+        let mut list = self.stored_suggestions();
+        // One kept by a build that did not record when it was made counts from now.
+        if list.iter().any(|s| s.since == 0) {
+            let now = self.now();
+            list.iter_mut().filter(|s| s.since == 0).for_each(|s| s.since = now);
+            self.save_suggestions(&list)?;
+        }
+        for entry in &list {
+            self.send_suggestion(&entry.suggestion.coin, Some(&entry.suggestion), entry.since).await?;
         }
         Ok(list.len())
     }
@@ -716,7 +764,10 @@ impl SellerTransport for Marketplace {
     async fn retract_announcement(&self, _listing: &Listing, announcement_id: &str) -> Result<()> {
         let identity = self.identity.read().unwrap().clone().ok_or_else(|| Error::config("no Nostr identity is set up"))?;
         let deletion = identity.sign(events::deletion_draft(announcement_id, events::KIND_NOTE, self.now())).await?;
-        self.pool.publish(&deletion).await?;
+        // Not delivered is not done: the caller tries again later.
+        if self.pool.publish(&deletion).await?.accepted.is_empty() {
+            return Err(Error::transient("no relay accepted the deletion request"));
+        }
         Ok(())
     }
 }
@@ -957,6 +1008,25 @@ mod tests {
         n.until("the replacement", || n.seller.market.suggestions().first().is_some_and(|s| s.suggestion.qty == 7.0)).await;
         assert_eq!(n.seller.market.suggestions().len(), 1);
 
+        // Re-sending keeps it alive without making it look new: the seller is
+        // told when it was last refreshed and, separately, how long it has stood.
+        n.clock.advance(600);
+        assert_eq!(n.buyer.market.resend_suggestions().await.unwrap(), 1);
+        n.until("the re-sent suggestion", || n.seller.market.suggestions().first().is_some_and(|s| s.age_secs < 5)).await;
+        let standing = n.seller.market.suggestions().remove(0);
+        assert!(standing.age_secs < 5 && (598..=602).contains(&standing.asked_secs), "{standing:?}");
+        // Asking for exactly the same again changes nothing about that...
+        n.clock.advance(100);
+        n.buyer.market.publish_suggestion(more.clone()).await.unwrap();
+        n.until("the repeated suggestion", || n.seller.market.suggestions().first().is_some_and(|s| s.asked_secs >= 698)).await;
+        assert!(n.seller.market.suggestions()[0].age_secs < 5);
+        // ...while a changed price is a new wish.
+        let dearer = PriceSuggestion { exchange_rate: 100_000.0, ..more.clone() };
+        n.buyer.market.publish_suggestion(dearer).await.unwrap();
+        n.until("the changed suggestion", || n.seller.market.suggestions().first().is_some_and(|s| s.sats_per_unit == 1000.0)).await;
+        assert!(n.seller.market.suggestions()[0].asked_secs < 5);
+        n.buyer.market.publish_suggestion(more.clone()).await.unwrap();
+
         // Not refreshed for a quarter of an hour: no longer shown to anyone.
         n.clock.advance(SUGGESTION_STALE_SECS + 5);
         assert!(n.seller.market.suggestions().is_empty());
@@ -1148,12 +1218,164 @@ mod tests {
         assert_eq!(seen.event.offer.asset_name, "TICKET");
         assert_eq!(n.buyer.market.dropped_counts(), before);
 
-        // Withdrawing the listing asks for the note to be deleted.
-        n.seller_engine.cancel_listing(&listing.id).await.unwrap();
-        let deletion = n.relays[0].stored().into_iter().find(|e| e["kind"] == 5 && e["pubkey"] == n.seller_identity.public_key().as_str()).expect("a deletion request from the identity");
-        let tags = deletion["tags"].as_array().unwrap();
+        // Withdrawing the listing asks for the note to be deleted. Here the
+        // relays cannot be reached at that moment, so the request is not lost:
+        // it is made again once they can be.
+        let deletions = |n: &Net| n.relays[0].stored().into_iter().filter(|e| e["kind"] == 5 && e["pubkey"] == n.seller_identity.public_key().as_str()).collect::<Vec<_>>();
+        n.relays[0].stop();
+        n.relays[1].stop();
+        n.until("the pool to notice", || n.seller.pool.connected_count() == 0).await;
+        let withdrawn = n.seller_engine.cancel_listing(&listing.id).await.unwrap();
+        assert_eq!(withdrawn.status, ListingStatus::Cancelled);
+        assert!(!withdrawn.announcement_retracted, "nothing received it");
+        n.seller_engine.tick().await;
+        assert!(!n.seller.store.require::<Listing>(&listing.id).unwrap().announcement_retracted);
+        n.relays[0].restart().await;
+        n.relays[1].restart().await;
+        n.until("reconnection", || n.seller.pool.connected_count() == 2).await;
+        n.seller_engine.tick().await;
+        assert!(n.seller.store.require::<Listing>(&listing.id).unwrap().announcement_retracted);
+        let found = deletions(&n);
+        assert_eq!(found.len(), 1);
+        let tags = found[0]["tags"].as_array().unwrap();
         assert!(tags.iter().any(|t| t[0] == "e" && t[1] == id.as_str()));
         assert!(tags.iter().any(|t| t[0] == "k" && t[1] == "1"));
+        // Once it has got through it is not sent again.
+        n.seller_engine.tick().await;
+        n.seller_engine.tick().await;
+        assert_eq!(deletions(&n).len(), 1);
+        assert!(n.seller.store.history(&listing.id).unwrap().iter().any(|h| h.message.contains("delete the public note")));
+    }
+
+    #[tokio::test]
+    async fn whichever_status_note_survives_on_the_relay_still_closes_the_offer() {
+        let n = Net::new(1).await;
+        let listing = n.list().await;
+        let signer = n.seller.market.listing_signer(&listing);
+        let offer = listing.current_offer(&Seed::from_hex(&hex::encode([0x11; 32])).unwrap()).unwrap();
+        let offer_event = signer.sign(events::offer_draft(&offer, T0, None)).await.unwrap();
+        // What a newcomer is shown when all the relay kept is one late note.
+        let seen_with = |note: StatusNote, at: u64| {
+            let (signer, offer, offer_event, key) = (&signer, &offer, &offer_event, listing.nostr_pubkey.clone());
+            let clock = n.clock.clone();
+            async move {
+                let fresh = Marketplace::new(NET, RelayPool::new(), Arc::new(Store::open_in_memory().unwrap()), Arc::new(Seed::generate()), Arc::new(clock));
+                fresh.handle_event(&signer.sign(events::status_draft(offer, None, note, at)).await.unwrap()).await;
+                fresh.handle_event(offer_event).await;
+                fresh.offer_by_publisher(&key).unwrap().availability
+            }
+        };
+        assert_eq!(seen_with(StatusNote::BuyerInvoiceSettled, T0 + 60).await, Availability::Sold);
+        assert_eq!(seen_with(StatusNote::BuyerInvoicePaid, T0 + 30).await, Availability::Taken);
+        assert_eq!(seen_with(StatusNote::FundingFailed, T0 + 30).await, Availability::Taken);
+        assert_eq!(seen_with(StatusNote::BuyerNeverPaid, T0 + 30).await, Availability::Taken);
+        assert_eq!(seen_with(StatusNote::OfferTaken, T0).await, Availability::Taken);
+        assert_eq!(seen_with(StatusNote::OfferWithdrawn, T0 + 5).await, Availability::Withdrawn);
+        // A seller that puts the same offer up again after a buyer walked away
+        // (as other EvrLight software may) is open again: the offer is the newer event.
+        assert_eq!(seen_with(StatusNote::BuyerNeverPaid, T0 - 30).await, Availability::Open);
+        // But "sold" and "withdrawn" are not undone by timing.
+        assert_eq!(seen_with(StatusNote::BuyerInvoiceSettled, T0 - 30).await, Availability::Sold);
+
+        // Somebody else's note about the offer changes nothing, whatever it says.
+        let fresh = Marketplace::new(NET, RelayPool::new(), Arc::new(Store::open_in_memory().unwrap()), Arc::new(Seed::generate()), Arc::new(n.clock.clone()));
+        let troll = LocalSigner::generate();
+        fresh.handle_event(&troll.sign(events::status_draft(&offer, None, StatusNote::BuyerInvoiceSettled, T0 + 60)).await.unwrap()).await;
+        fresh.handle_event(&offer_event).await;
+        assert_eq!(fresh.offer_by_publisher(&listing.nostr_pubkey).unwrap().availability, Availability::Open);
+    }
+
+    #[tokio::test]
+    async fn a_listing_ends_as_sold_out_when_the_last_of_the_asset_is_sold() {
+        let n = Net::new(1).await;
+        // A one-of-one asset, and a listing for it that was also announced in a note.
+        n.chain.fund_asset(&n.wallet.address(), "ART#0001", COIN, 0);
+        n.chain.mine(1);
+        let listing = n
+            .seller_engine
+            .create_listing(NewListing { asset_name: "ART#0001".into(), min_quantity: 1.0, max_quantity: 1.0, announce: true, ..n.new_listing() })
+            .await
+            .unwrap();
+        let note_id = listing.announcement_id.clone().expect("announced");
+        let status = |n: &Net| n.seller.store.require::<Listing>(&listing.id).unwrap().status;
+        let offers_published = |n: &Net| n.relays[0].stored().iter().filter(|e| e["kind"] == 10042 && e["pubkey"] == listing.nostr_pubkey.as_str()).count();
+
+        let seen = n.buyer_sees(&listing).await;
+        let swap = n.buyer_engine.start_purchase(seen.event.offer.clone(), &seen.event.publisher, 1.0, &n.dest.to_string()).await.unwrap();
+        let id = swap.id.clone();
+        n.until("the invoice", || n.buyer_swap(&id).state == BuyerState::WaitingForPayment).await;
+        let swap = n.buyer_swap(&id);
+        assert!(n.ln.pay_in_full(&swap.htlc.payment_hash));
+        n.seller_engine.tick().await;
+        // The asset is in the contract and none is left in the wallet, but the
+        // sale could still fall through and hand it back: not sold out yet.
+        n.seller_engine.tick().await;
+        assert_eq!(status(&n), ListingStatus::Active);
+
+        n.chain.mine(1);
+        n.buyer_engine.tick().await;
+        n.seller_engine.tick().await;
+        n.chain.mine(1);
+        n.buyer_engine.tick().await;
+        assert_eq!(n.buyer_swap(&id).state, BuyerState::Completed);
+        assert_eq!(n.chain.asset_balance(&n.dest, "ART#0001"), COIN);
+        assert_eq!(n.seller_swaps()[0].state, SellerState::Completed);
+
+        // Someone who connects only now sees the offer as sold, not as an
+        // offer that is merely stale: all the relay still shows them is the
+        // last status note, which took the place of "offer_taken".
+        let (late, _) = party(&n.clock, &n.relays, 0x33).await;
+        let key = listing.nostr_pubkey.clone();
+        n.until("a late arrival to see the offer", || late.market.offer_by_publisher(&key).is_some()).await;
+        n.until("and its status", || late.market.offer_by_publisher(&key).is_some_and(|o| o.availability == Availability::Sold)).await;
+
+        // With the sale finished and nothing left to sell, the listing ends by itself.
+        let published = offers_published(&n);
+        n.seller_engine.tick().await;
+        let done: Listing = n.seller.store.require(&listing.id).unwrap();
+        assert_eq!(done.status, ListingStatus::SoldOut);
+        assert_eq!((done.sales_completed, done.current_offer_id.clone(), done.note.clone()), (1, None, None));
+        assert!(n.seller.store.history(&listing.id).unwrap().iter().any(|h| h.message.starts_with("Sold out")));
+        // Its announcement is asked to be taken down...
+        let deleted = n.relays[0].stored().into_iter().any(|e| {
+            e["kind"] == 5 && e["pubkey"] == n.seller_identity.public_key().as_str() && e["tags"].as_array().unwrap().iter().any(|t| t[0] == "e" && t[1] == note_id.as_str())
+        });
+        assert!(deleted, "a deletion request for the announcement");
+        // ...it is never offered again, and it no longer counts as a listing to listen for.
+        for _ in 0..3 {
+            n.clock.advance(400);
+            n.seller_engine.tick().await;
+        }
+        assert_eq!(status(&n), ListingStatus::SoldOut);
+        assert_eq!(offers_published(&n), published);
+        assert!(n.seller.store.list_active::<Listing>().unwrap().iter().all(|l| l.id != listing.id));
+
+        // A listing with plenty left is not touched by any of this: after a
+        // sale its remainder is unconfirmed change for a moment, which is not
+        // "sold out", and it reopens.
+        let plenty = n.list().await;
+        let seen = n.buyer_sees(&plenty).await;
+        let swap = n.buyer_engine.start_purchase(seen.event.offer.clone(), &seen.event.publisher, 2.0, &n.dest.to_string()).await.unwrap();
+        let id = swap.id.clone();
+        n.until("the second invoice", || n.buyer_swap(&id).state == BuyerState::WaitingForPayment).await;
+        assert!(n.ln.pay_in_full(&n.buyer_swap(&id).htlc.payment_hash));
+        n.seller_engine.tick().await;
+        n.chain.mine(1);
+        n.buyer_engine.tick().await;
+        n.seller_engine.tick().await;
+        // Completed, and the 98 left over are change that has not confirmed.
+        n.seller_engine.tick().await;
+        assert_eq!(n.seller.store.require::<Listing>(&plenty.id).unwrap().status, ListingStatus::Active);
+        n.chain.mine(1);
+        n.seller_engine.tick().await;
+        let reopened: Listing = n.seller.store.require(&plenty.id).unwrap();
+        assert!(reopened.status == ListingStatus::Active && reopened.current_offer_id.is_some());
+
+        // A listing that has never sold anything waits for stock instead of ending.
+        n.chain.fund_asset(&n.wallet.address(), "COUPON", COIN, 0);
+        n.chain.mine(1);
+        let waiting = n.seller_engine.create_listing(NewListing { asset_name: "COUPON".into(), min_quantity: 1.0, max_quantity: 1.0, ..n.new_listing() }).await.unwrap();
+        assert_eq!(waiting.status, ListingStatus::Active);
     }
 
     #[tokio::test]

@@ -104,7 +104,7 @@ export default function Buy() {
           )}
         </Field>
         <Check checked={hideUnavailable} onChange={setHideUnavailable}>
-          Hide taken, withdrawn and expired
+          Hide taken, sold, withdrawn and expired
         </Check>
       </div>
 

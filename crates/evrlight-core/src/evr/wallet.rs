@@ -22,6 +22,9 @@ pub trait SellerWallet: Send + Sync {
     async fn evr_balance(&self) -> Result<u64>;
 
     /// Asset holdings as `(name, base units)`, administrative tokens excluded.
+    /// Includes what has not confirmed yet, such as change from a sale a
+    /// moment ago: this is "what does the wallet own", not "what can it
+    /// spend this minute" (that is [`Self::asset_utxos`]).
     async fn asset_balances(&self) -> Result<Vec<(String, u64)>>;
 
     /// Confirmed plain-EVR outputs the wallet can spend.

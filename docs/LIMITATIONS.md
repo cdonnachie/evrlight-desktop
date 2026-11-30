@@ -15,7 +15,7 @@ Written to be read before relying on this software for anything.
 | **macOS and Linux** | Built and tested on Windows 11 only. The Linux credential-store path and all packaging are untried | Build and run the test suite on each |
 | **The packaged (release) application** | A release build completed a sale as *seller* on local networks; the public-testnet purchase used a development build for both seller and buyer. A release build has not been used as a buyer or with the built-in node | Repeat a purchase with release builds |
 | **Installers** | Both Windows installers are now produced and the release program has been run (under a throwaway profile), but **neither installer has been run**, no build has been code-signed, and upgrading over an older version is untried | Install the setup program on a clean machine; sign a build and check the signature; install a second version over the first |
-| **The release process** | `tools\release.ps1` was run in unsigned trial mode only. Its signing, signature-check and upload paths have never run, and neither GitHub workflow has ever run | Push the repository, tag a version, and follow `RELEASING.md` once end to end |
+| **The release process** | `tools\release.ps1` was run in unsigned trial mode only. Its signing, signature-check and upload paths have never run. Both GitHub workflows have run and passed, but the tag workflow has not yet created a draft release itself | Tag a version and follow `RELEASING.md` once end to end |
 | **A purchase paid through somebody else's Lightning node** | Done once on testnet4, between two copies on one computer whose built-in nodes were joined only through a public node (`TEST_REPORT.md`); the chain side was verified, the Lightning side inferred. Not done between two people, through more than one intermediate node, or with a refund | A purchase between two people's machines; one that is refunded |
 | **Built-in node: paying from the application, signet, and refunds** | On testnet4 a built-in node was funded, opened a channel, had one opened to it, and was paid once over a direct channel (the payer was a separate LND driven from the command line). Paying *from* a built-in node has been tested with real LND on regtest (a direct payment, a routed held payment that settled, and one the receiver cancelled) and used once in the real application on testnet4, for a purchase that completed. On signet the node was synced, reached its gossip seeds and filled its peer suggestions, but has never held coins. A sale ending in a refund has not been seen with a built-in node | Any sale on signet; a buyer who pays and does not claim |
 | **Long-running operation** | No soak test: days of uptime, hundreds of swaps, relay churn | Run a seller unattended for a week on testnet |
@@ -27,9 +27,14 @@ Written to be read before relying on this software for anything.
   code.
 - **Assets only.** Selling plain EVR for Lightning (the reference's "EVR mode")
   is not implemented; such offers from others are ignored.
+- **A sold-out listing has to be listed again.** A listing ends by itself
+  once it has made a sale and the wallet holds less than its smallest lot.
+  It does not come back if more of the asset arrives later.
 - **A listing announcement cannot be reliably withdrawn or corrected.** The
   optional public note is posted once and is ordinary Nostr content: it asks
-  relays to drop it when the listing ends, and they may not. It is words
+  relays to drop it when the listing ends (and keeps asking until one
+  accepts the request), and they may not. The reference relay did, the one
+  time it was checked. It is words
   only; nobody can buy from it, and it can outlive or contradict the listing
   it describes. On relays shared with ordinary Nostr users it puts test
   listings in real feeds (it says "testnet" for that reason). Whether and

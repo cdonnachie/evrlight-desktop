@@ -136,6 +136,11 @@ impl StatusEvent {
     pub fn closes_offer(&self) -> bool {
         matches!(self.status.as_str(), "offer_taken" | "offer_withdrawn")
     }
+
+    /// Whether this status means the sale under this offer went through.
+    pub fn means_sold(&self) -> bool {
+        matches!(self.status.as_str(), "buyer_invoice_settled" | "purchase_delivered")
+    }
 }
 
 /// A status note. Deliberately carries less than the demo service's notes:
@@ -224,6 +229,12 @@ pub struct SuggestionEvent {
     pub created_at: u64,
     /// `None` when the publisher has cleared their suggestion.
     pub suggestion: Option<PriceSuggestion>,
+    /// Since when the publisher says it has been asking. A suggestion is
+    /// re-sent every few minutes to stay alive, so `created_at` only says
+    /// when it was last refreshed. This comes from the event's `time_utc`,
+    /// which is the publisher's own word; it is never later than
+    /// `created_at` nor more than [`SUGGESTION_MAX_CLAIMED_AGE_SECS`] before it.
+    pub asked_at: u64,
     /// `client` tag, if present.
     pub client: Option<String>,
 }
@@ -249,8 +260,52 @@ fn iso_utc(unix: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
+/// The other way round. Only the exact shape `toISOString` produces (and the
+/// same without milliseconds) is read; anything else is no date at all.
+fn parse_iso_utc(text: &str) -> Option<u64> {
+    let b = text.as_bytes();
+    let shaped = (b.len() == 20 || (b.len() == 24 && b[19] == b'.' && b[20..23].iter().all(u8::is_ascii_digit)))
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b'T'
+        && b[13] == b':'
+        && b[16] == b':'
+        && b[b.len() - 1] == b'Z';
+    if !shaped {
+        return None;
+    }
+    let number = |range: std::ops::Range<usize>| -> Option<i64> {
+        let part = &text[range];
+        part.bytes().all(|c| c.is_ascii_digit()).then(|| part.parse().ok()).flatten()
+    };
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    // Day count from a calendar date (Howard Hinnant's `days_from_civil`).
+    let y = if month <= 2 { year - 1 } else { year };
+    let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).ok()
+}
+
+/// The longest a suggestion is taken to have been standing, whatever it claims.
+pub const SUGGESTION_MAX_CLAIMED_AGE_SECS: u64 = 30 * 86_400;
+
 /// A price suggestion, or with `None` the event that clears one.
 pub fn suggestion_draft(network: Network, suggestion: Option<&PriceSuggestion>, now: u64) -> EventDraft {
+    suggestion_draft_since(network, suggestion, now, now)
+}
+
+/// The same, for a suggestion that has been standing since `asked_at` and is
+/// being re-sent at `now`. The reference page puts the time of each re-send
+/// in `time_utc`; this application puts the time the suggestion was first
+/// made, so that a reader can tell a wish that has stood for hours from one
+/// made a moment ago.
+pub fn suggestion_draft_since(network: Network, suggestion: Option<&PriceSuggestion>, asked_at: u64, now: u64) -> EventDraft {
     // The content is exactly the reference's four fields; clearing is the
     // same event with every field blank. Anything extra travels in tags.
     let content = match suggestion {
@@ -258,7 +313,7 @@ pub fn suggestion_draft(network: Network, suggestion: Option<&PriceSuggestion>, 
             "coin": s.coin,
             "exchange_rate": js_number(s.exchange_rate),
             "qty": js_number(s.qty),
-            "time_utc": iso_utc(now),
+            "time_utc": iso_utc(asked_at.min(now)),
         }),
         None => json!({ "coin": "", "exchange_rate": null, "qty": null, "time_utc": "" }),
     };
@@ -299,11 +354,21 @@ pub fn parse_suggestion(event: &Event, network: Network, now: u64) -> Result<Sug
         suggestion.check()?;
         Some(suggestion)
     };
+    // Since when, by the publisher's own account. A claim, so it is fenced
+    // in: not after the event itself, and not absurdly long before it.
+    let created_at = event.created_at.as_u64();
+    let asked_at = obj
+        .get("time_utc")
+        .and_then(Value::as_str)
+        .and_then(parse_iso_utc)
+        .filter(|t| *t <= created_at)
+        .map_or(created_at, |t| t.max(created_at.saturating_sub(SUGGESTION_MAX_CLAIMED_AGE_SECS)));
     Ok(SuggestionEvent {
         event_id: event.id.to_hex(),
         publisher: event.pubkey.to_hex(),
-        created_at: event.created_at.as_u64(),
+        created_at,
         suggestion,
+        asked_at,
         client: tag_value(event, "client").map(sanitize_remote_text),
     })
 }
@@ -671,6 +736,9 @@ mod tests {
         assert_eq!(parsed.client, None);
         // Seven weeks old when read: far too old to show.
         assert!(parsed.is_stale(NOW));
+        // That page stamps each re-send with the current time, so "asking since" is the event's own time.
+        assert_eq!(parsed.asked_at, parsed.created_at);
+        assert_eq!(parse_iso_utc("2026-10-11T21:32:16.361Z"), Some(parsed.created_at));
         // Our timestamps are written the way that page writes them.
         assert_eq!(iso_utc(parsed.created_at), "2026-10-11T21:32:16.000Z");
         assert_eq!(iso_utc(0), "1970-01-01T00:00:00.000Z");
@@ -711,6 +779,45 @@ mod tests {
         let event = signer.sign(suggestion_draft(Network::Regtest, Some(&wish()), NOW)).await.unwrap();
         assert!(parse_suggestion(&event, Network::Regtest, NOW).is_ok());
         assert!(parse_suggestion(&event, Network::Testnet, NOW).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_suggestion_says_since_when_it_has_stood_within_limits() {
+        let signer = LocalSigner::generate();
+        let parse = |draft: EventDraft| {
+            let signer = &signer;
+            async move { parse_suggestion(&signer.sign(draft).await.unwrap(), Network::Testnet, NOW + 10_000).unwrap() }
+        };
+        // Made three hours ago and re-sent just now: last refreshed now, asking for three hours.
+        let draft = suggestion_draft_since(Network::Testnet, Some(&wish()), NOW - 3 * 3600, NOW);
+        assert!(draft.content.contains("\"time_utc\":\"2026-11-29T08:00:00.000Z\""), "{}", draft.content);
+        let parsed = parse(draft).await;
+        assert_eq!((parsed.created_at, parsed.asked_at), (NOW, NOW - 3 * 3600));
+
+        // The time is the publisher's claim, so it is fenced in.
+        let with_time = |time: &str| {
+            let mut draft = suggestion_draft(Network::Testnet, Some(&wish()), NOW);
+            draft.content = draft.content.replace("2026-11-29T11:00:00.000Z", time);
+            draft
+        };
+        // From the future: taken as the event's own time.
+        assert_eq!(parse(with_time("2031-01-01T00:00:00.000Z")).await.asked_at, NOW);
+        // Years ago: capped.
+        assert_eq!(parse(with_time("2020-01-01T00:00:00.000Z")).await.asked_at, NOW - SUGGESTION_MAX_CLAIMED_AGE_SECS);
+        // Not a date in the expected shape: ignored, and the suggestion still counts.
+        for junk in ["", "yesterday", "2026-13-01T00:00:00.000Z", "2026-11-29 11:00:00", "2026-11-29T11:00:00+01:00", "2026-11-29T25:00:00Z", "١٢٣٤-11-29T11:00:00Z"] {
+            let parsed = parse(with_time(junk)).await;
+            assert_eq!(parsed.asked_at, NOW, "{junk}");
+            assert_eq!(parsed.suggestion, Some(wish()));
+        }
+        // Without milliseconds is read too, and the two functions agree with each other.
+        assert_eq!(parse_iso_utc("2026-11-29T11:00:00Z"), Some(NOW));
+        for t in [0, 951_782_400, 1_709_251_199, NOW, 4_102_444_800] {
+            assert_eq!(parse_iso_utc(&iso_utc(t)), Some(t));
+        }
+        // A re-send never claims to have started after it was sent.
+        let draft = suggestion_draft_since(Network::Testnet, Some(&wish()), NOW + 500, NOW);
+        assert_eq!(parse(draft).await.asked_at, NOW);
     }
 
     #[tokio::test]

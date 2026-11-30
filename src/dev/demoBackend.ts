@@ -204,7 +204,8 @@ function marketSuggestion(
   mine: boolean,
   client: string | null,
 ): MarketSuggestion {
-  return { publisher, suggestion: s, sats_per_unit: UNIT / s.exchange_rate, mine, age_secs: ageSecs, client };
+  // Pretend each has stood for a while and was last re-sent within the past five minutes.
+  return { publisher, suggestion: s, sats_per_unit: UNIT / s.exchange_rate, mine, age_secs: ageSecs % 300, asked_secs: ageSecs * 9, client };
 }
 
 function marketOffer(d: DemoOffer): MarketOffer {

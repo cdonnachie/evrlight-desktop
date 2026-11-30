@@ -43,7 +43,7 @@ function AssetSuggestions({ asset, all }: { asset: string; all: MarketSuggestion
           <tr>
             <th scope="col">Suggested price per unit</th>
             <th scope="col" className="num">Quantity</th>
-            <th scope="col" className="num">Refreshed</th>
+            <th scope="col" className="num">Asking for</th>
           </tr>
         </thead>
         <tbody>
@@ -53,7 +53,10 @@ function AssetSuggestions({ asset, all }: { asset: string; all: MarketSuggestion
                 {formatSatsPerUnit(s.sats_per_unit)} {s.mine ? <Badge tone="neutral">Yours</Badge> : null}
               </td>
               <td className="num">{formatQuantity(s.suggestion.qty)}</td>
-              <td className="num">{formatAge(s.age_secs)} ago</td>
+              <td className="num">
+                {formatAge(s.asked_secs ?? s.age_secs)}
+                <span className="cell-sub">refreshed {formatAge(s.age_secs)} ago</span>
+              </td>
             </tr>
           ))}
         </tbody>

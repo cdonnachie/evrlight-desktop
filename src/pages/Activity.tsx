@@ -27,6 +27,7 @@ interface Item {
   attention: string | null;
   finished: boolean;
   hidden: boolean;
+  startedAt: number;
   updatedAt: number;
   route: Route;
 }
@@ -46,6 +47,7 @@ function fromPurchase(s: BuyerSwap, now: number): Item {
     // listed with the finished ones even though the app still watches it.
     finished: isBuyerFinished(s.state) || invoiceLapsed(s, now),
     hidden: s.dismissed,
+    startedAt: s.created_at,
     updatedAt: s.updated_at,
     route: { page: "purchase", id: s.id },
   };
@@ -63,6 +65,7 @@ function fromSale(s: SellerSwap): Item {
     attention: s.attention,
     finished: isSellerFinished(s.state),
     hidden: false,
+    startedAt: s.created_at,
     updatedAt: s.updated_at,
     route: { page: "sale", id: s.id },
   };
@@ -94,7 +97,7 @@ export default function Activity() {
 
   return (
     <div className="stack">
-      <PageHeader title="Activity" lead="Every purchase and sale, most recently changed first." />
+      <PageHeader title="Activity" lead="Every purchase and sale, most recently changed first. “Last change” is when the application last recorded anything about it, including a retry after a connection problem; it can be later than the outcome." />
 
       <div className="btn-row">
         <Segmented
@@ -139,6 +142,7 @@ export default function Activity() {
             <span className="right">Quantity</span>
             <span className="right">Price</span>
             <span>Status</span>
+            <span className="right">Started</span>
             <span className="right">Last change</span>
           </div>
           {visible.length === 0 ? (
@@ -166,6 +170,11 @@ export default function Activity() {
                       <StateBadges label={item.label} tone={item.tone} attention={item.attention} />
                     </span>
                     <span className="num right small">
+                      <span className="sr-only">Started </span>
+                      {formatDateTime(item.startedAt)}
+                    </span>
+                    <span className="num right small">
+                      <span className="sr-only">Last change </span>
                       {formatDateTime(item.updatedAt)}
                       <span className="cell-sub">{formatRelative(item.updatedAt, now)}</span>
                     </span>

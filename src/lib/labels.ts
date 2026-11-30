@@ -110,6 +110,7 @@ export const AVAILABILITY_LABEL: Record<Availability, string> = {
   stale: "Stale",
   expired: "Expired",
   taken: "Taken",
+  sold: "Sold",
   withdrawn: "Withdrawn",
 };
 
@@ -118,6 +119,7 @@ export const AVAILABILITY_TONE: Record<Availability, Tone> = {
   stale: "warn",
   expired: "neutral",
   taken: "neutral",
+  sold: "neutral",
   withdrawn: "neutral",
 };
 
@@ -149,6 +151,7 @@ export const LISTING_STATUS_LABEL: Record<ListingStatus, string> = {
   paused: "Paused",
   cancelled: "Withdrawn",
   expired: "Expired",
+  sold_out: "Sold out",
 };
 
 export const LISTING_STATUS_TONE: Record<ListingStatus, Tone> = {
@@ -156,6 +159,7 @@ export const LISTING_STATUS_TONE: Record<ListingStatus, Tone> = {
   paused: "warn",
   cancelled: "neutral",
   expired: "neutral",
+  sold_out: "neutral",
 };
 
 export const RELAY_STATE_LABEL: Record<RelayState, string> = {
@@ -310,4 +314,22 @@ export function backupSummary(
   if (!applicationSeed) return { label: both ? "Application seed not written down" : "Seed not written down", tone: "warn", section: "settings-backup" };
   if (lightningSeed === false) return { label: "Lightning seed not written down", tone: "warn", section: "settings-lightning" };
   return { label: both ? "Both seeds written down" : "Seed written down", tone: "ok", section: null };
+}
+
+/**
+ * Listings the Sell screen leaves out unless asked: ones the seller withdrew
+ * and ones that ran out of time. A sold-out listing stays, because it says
+ * something happened; so does anything still running.
+ */
+export function listingIsPutAway(status: ListingStatus): boolean {
+  return status === "cancelled" || status === "expired";
+}
+
+/**
+ * Sales the Sell screen leaves out unless asked: called off, with nothing
+ * collected and nothing needing the seller. One that wants attention is
+ * never left out, whatever its state.
+ */
+export function saleIsPutAway(sale: { state: SellerState; attention: string | null }): boolean {
+  return sale.state === "cancelled" && sale.attention === null;
 }

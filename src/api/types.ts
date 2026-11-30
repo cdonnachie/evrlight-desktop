@@ -51,7 +51,7 @@ export interface Profile {
 }
 
 /** open: can be taken. stale: not refreshed for 15+ minutes, seller probably offline. */
-export type Availability = "open" | "stale" | "expired" | "taken" | "withdrawn";
+export type Availability = "open" | "stale" | "expired" | "taken" | "sold" | "withdrawn";
 
 /**
  * signed_by_seller: the seller identity signed the offer itself.
@@ -95,8 +95,10 @@ export interface MarketSuggestion {
   sats_per_unit: number;
   /** Published by this application instance. */
   mine: boolean;
-  /** Seconds since it was last refreshed. */
+  /** Seconds since it was last refreshed: small for as long as the asker's application is running. */
   age_secs: number;
+  /** Seconds for which the asker says the suggestion has stood. Their claim, capped at 30 days. */
+  asked_secs?: number;
   client: string | null;
 }
 
@@ -237,7 +239,8 @@ export interface SellerSwap {
   last_problem: string | null;
 }
 
-export type ListingStatus = "active" | "paused" | "cancelled" | "expired";
+/** sold_out: ended by itself because the wallet no longer holds enough of the asset for another sale. */
+export type ListingStatus = "active" | "paused" | "cancelled" | "expired" | "sold_out";
 
 export interface Listing {
   id: string;

@@ -10,6 +10,8 @@ import {
   invoiceLapsed,
   isBuyerFinished,
   isSellerFinished,
+  listingIsPutAway,
+  saleIsPutAway,
   sellerProgress,
 } from "./labels";
 import { hexToNpub } from "./npub";
@@ -257,5 +259,19 @@ describe("backupSummary", () => {
     });
     expect(backupSummary(false, false)).toEqual({ label: "Neither seed written down", tone: "warn", section: "settings-backup" });
     expect(backupSummary(true, true)).toEqual({ label: "Both seeds written down", tone: "ok", section: null });
+  });
+});
+
+describe("what the Sell screen puts away by default", () => {
+  it("hides withdrawn and expired listings, and nothing that is running or sold", () => {
+    expect((["active", "paused", "cancelled", "expired", "sold_out"] as const).filter(listingIsPutAway)).toEqual(["cancelled", "expired"]);
+  });
+
+  it("hides sales that were called off, unless one needs the seller", () => {
+    expect(saleIsPutAway({ state: "cancelled", attention: null })).toBe(true);
+    expect(saleIsPutAway({ state: "cancelled", attention: "The deposit could not be cancelled." })).toBe(false);
+    for (const state of ["waiting_for_payment", "payment_held", "waiting_for_claim", "settling", "completed", "refund_pending", "refunded", "voiding", "failed"] as const) {
+      expect(saleIsPutAway({ state, attention: null })).toBe(false);
+    }
   });
 });
