@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dismiss-purchase"
+description = "Enables the dismiss_purchase command without any pre-configured scope."
+commands.allow = ["dismiss_purchase"]
+
+[[permission]]
+identifier = "deny-dismiss-purchase"
+description = "Denies the dismiss_purchase command without any pre-configured scope."
+commands.deny = ["dismiss_purchase"]

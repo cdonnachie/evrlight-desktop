@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-managed-lnd-status"
+description = "Enables the managed_lnd_status command without any pre-configured scope."
+commands.allow = ["managed_lnd_status"]
+
+[[permission]]
+identifier = "deny-managed-lnd-status"
+description = "Denies the managed_lnd_status command without any pre-configured scope."
+commands.deny = ["managed_lnd_status"]

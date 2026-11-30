@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wallet-assets"
+description = "Enables the wallet_assets command without any pre-configured scope."
+commands.allow = ["wallet_assets"]
+
+[[permission]]
+identifier = "deny-wallet-assets"
+description = "Denies the wallet_assets command without any pre-configured scope."
+commands.deny = ["wallet_assets"]

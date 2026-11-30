@@ -1,0 +1,12 @@
+/target
+/node_modules
+/dist
+/src-tauri/target
+/src-tauri/gen
+*.log
+.env
+.itest/
+.playwright-mcp/
+
+# Local code-signing settings for release builds (see docs/RELEASING.md).
+/src-tauri/tauri.signing.json

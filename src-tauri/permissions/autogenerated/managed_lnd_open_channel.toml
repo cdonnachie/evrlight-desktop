@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-managed-lnd-open-channel"
+description = "Enables the managed_lnd_open_channel command without any pre-configured scope."
+commands.allow = ["managed_lnd_open_channel"]
+
+[[permission]]
+identifier = "deny-managed-lnd-open-channel"
+description = "Denies the managed_lnd_open_channel command without any pre-configured scope."
+commands.deny = ["managed_lnd_open_channel"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-sale"
+description = "Enables the get_sale command without any pre-configured scope."
+commands.allow = ["get_sale"]
+
+[[permission]]
+identifier = "deny-get-sale"
+description = "Denies the get_sale command without any pre-configured scope."
+commands.deny = ["get_sale"]

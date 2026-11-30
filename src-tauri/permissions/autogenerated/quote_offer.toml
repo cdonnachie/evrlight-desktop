@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-quote-offer"
+description = "Enables the quote_offer command without any pre-configured scope."
+commands.allow = ["quote_offer"]
+
+[[permission]]
+identifier = "deny-quote-offer"
+description = "Denies the quote_offer command without any pre-configured scope."
+commands.deny = ["quote_offer"]

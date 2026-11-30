@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-purchases"
+description = "Enables the list_purchases command without any pre-configured scope."
+commands.allow = ["list_purchases"]
+
+[[permission]]
+identifier = "deny-list-purchases"
+description = "Denies the list_purchases command without any pre-configured scope."
+commands.deny = ["list_purchases"]

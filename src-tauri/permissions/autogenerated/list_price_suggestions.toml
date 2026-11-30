@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-price-suggestions"
+description = "Enables the list_price_suggestions command without any pre-configured scope."
+commands.allow = ["list_price_suggestions"]
+
+[[permission]]
+identifier = "deny-list-price-suggestions"
+description = "Denies the list_price_suggestions command without any pre-configured scope."
+commands.deny = ["list_price_suggestions"]

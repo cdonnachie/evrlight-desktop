@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-purchase"
+description = "Enables the start_purchase command without any pre-configured scope."
+commands.allow = ["start_purchase"]
+
+[[permission]]
+identifier = "deny-start-purchase"
+description = "Denies the start_purchase command without any pre-configured scope."
+commands.deny = ["start_purchase"]

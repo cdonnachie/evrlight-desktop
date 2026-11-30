@@ -1,0 +1,28 @@
+[package]
+name = "evrlight-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Buy and sell Evrmore assets over Bitcoin Lightning (testnet)"
+
+[lib]
+name = "evrlight_desktop_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+evrlight-core = { path = "../crates/evrlight-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+tracing = "0.1"
+hex = "0.4"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+
+[dev-dependencies]
+tempfile = "3"

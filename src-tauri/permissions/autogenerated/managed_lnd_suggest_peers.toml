@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-managed-lnd-suggest-peers"
+description = "Enables the managed_lnd_suggest_peers command without any pre-configured scope."
+commands.allow = ["managed_lnd_suggest_peers"]
+
+[[permission]]
+identifier = "deny-managed-lnd-suggest-peers"
+description = "Denies the managed_lnd_suggest_peers command without any pre-configured scope."
+commands.deny = ["managed_lnd_suggest_peers"]

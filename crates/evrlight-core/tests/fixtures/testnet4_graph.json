@@ -1,0 +1,376 @@
+{
+ "_comment": "Public Bitcoin testnet4 Lightning graph as seen by a fresh LND 0.21.8 node about two minutes after start, 2026-11-29. Trimmed to the fields rank_peers reads.",
+ "captured_at": 1795990000,
+ "nodes": [
+  {
+   "pub_key": "020d84fb6ad938545c15633b38db9e3d6dc34205295359611ae817fa0c417066f7",
+   "alias": "Lightning-Pay-Testnet",
+   "last_update": 1795985083,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "54.252.10.243:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "0215c58c771e3dff0516e6729ba385cc2b28323302a14cbd3f32afa0775e408d60",
+   "alias": "beelink-testnet4-d",
+   "last_update": 1795935311,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "aaqy2om7kxvd5vvtogejjamjoxsmlyexyav7dzzifnhrpukl5hvmslyd.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "0227a5772c23455f1ba029dc2eb66101a740367092ccdd6eae983281402d7d3aa7",
+   "alias": "maker",
+   "last_update": 1795599081,
+   "addresses": []
+  },
+  {
+   "pub_key": "022b47d50acb2f9dfeaabc0519c2c3581bdfd2b6c49d8fc1d8fb848d1b0af551df",
+   "alias": "estable-io-2",
+   "last_update": 1795913679,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "40.67.200.228:9736"
+    },
+    {
+     "network": "tcp",
+     "addr": "6xhafpb6iiif7imq2d5bhh3ilrapmz7b3tm6v2kdsjmzk2uaiomoy3ad.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "02332d8426ce3f33d2c936d73dcd9946965d62b6d9f74ae8941f921e575a5df4aa",
+   "alias": "",
+   "last_update": 0,
+   "addresses": []
+  },
+  {
+   "pub_key": "023de2e70b8eb26ceeea857b8003c2bf1e5c75060091c79d7d296b0b5e11c5c420",
+   "alias": "023de2e70b8eb26ceeea",
+   "last_update": 1764116373,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "55nfw2toqttn4qimh7jhd4vfbmdtrtgyq7kp2nk5s2lnhluhtgtumyyd.onion:9735"
+    },
+    {
+     "network": "tcp",
+     "addr": "55nfw2toqttn4qimh7jhd4vfbmdtrtgyq7kp2nk5s2lnhluhtgtumyyd.onion:9735"
+    },
+    {
+     "network": "tcp",
+     "addr": "55nfw2toqttn4qimh7jhd4vfbmdtrtgyq7kp2nk5s2lnhluhtgtumyyd.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "024e660af5b1786ff8a5ef8bdeb0a0a6ca313ad20c88026553e3be4619daf131e7",
+   "alias": "satforge-tn4-cln",
+   "last_update": 1785637362,
+   "addresses": []
+  },
+  {
+   "pub_key": "02528abd8d9753089ec4bffd235409c42fa22a03745097f130c5147f5082c27a12",
+   "alias": "HappyBed",
+   "last_update": 1795913642,
+   "addresses": []
+  },
+  {
+   "pub_key": "025f17c2563260049cbae649699fdcbdcd3706d7c298d2d2d4ce7e49bf529c4cc4",
+   "alias": "beelink-testnet4-b",
+   "last_update": 1795935257,
+   "addresses": []
+  },
+  {
+   "pub_key": "026620ae2efa818a89905803ed9d0b16cc072e08ae6c74f124d2e9f063ab56139e",
+   "alias": "026620ae2efa818a8990",
+   "last_update": 1778578302,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "qvtemh2jqcyqdeeujqom3nv5rggwtojfoln6jtbmz3ftgfibtsaqzxqd.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9",
+   "alias": "beelink-testnet4",
+   "last_update": 1795938858,
+   "addresses": []
+  },
+  {
+   "pub_key": "02a77f1c8227020f132a835e18e7a7f9dad0f202ce9aa04a88e682658545906636",
+   "alias": "02a77f1c8227020f132a",
+   "last_update": 1795913652,
+   "addresses": []
+  },
+  {
+   "pub_key": "02bf834901a65ed21af3c45c9c02e03213f56034e9b2a514ece11e9b9e7b4c4859",
+   "alias": "beelink-testnet4-c",
+   "last_update": 1795935311,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "boxy5rnx32ovj2qa2l2sw6p5nns3t2u2zephqe6x3fkbqbfoamdu6xad.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "02ea42a190c83d8f6256cf94a0e8607d87a0b05e531aab7a4f2a8e4bf7d0d678a0",
+   "alias": "",
+   "last_update": 0,
+   "addresses": []
+  },
+  {
+   "pub_key": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb",
+   "alias": "clntn2.osys.com",
+   "last_update": 1750061027,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "158.220.90.103:49735"
+    }
+   ]
+  },
+  {
+   "pub_key": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b",
+   "alias": "testnet4.coinbin.org",
+   "last_update": 1795913712,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "45.94.168.5:49735"
+    },
+    {
+     "network": "tcp",
+     "addr": "ztvawx6vud6s7gsib3suklp5ccmifql2ciogyn55vfjlhlrwetljghad.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "030f289f0f931cd33cc3435dc5f5fc2a6a65bb0297327d43e82562aded10df74a7",
+   "alias": "2FakTorLNtest4\ud83e\uddea\ud83e\uddec",
+   "last_update": 1795931310,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "zscl5v323mngmeyu33wyrlkqyc3emaiv7pdezxjfrtu5qegedvmotpid.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "031668f9cbff7a75cfd8b969ce2f10672edf2b72e66ea7067dcfa1e66ed8f72dcb",
+   "alias": "OpenNode.com preprod",
+   "last_update": 1795980607,
+   "addresses": []
+  },
+  {
+   "pub_key": "037b486a9157ef49e3467a5681f0cb27014f9671529cb0a79f3b19a7ac920481a5",
+   "alias": "037b486a9157ef49e346",
+   "last_update": 1795988102,
+   "addresses": []
+  },
+  {
+   "pub_key": "0391a0f5677df1cfab216c04ae2d1a56812c0b5e750647390f2330a18c9d11a756",
+   "alias": "btcol-testnet4",
+   "last_update": 1795913712,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "127.0.0.1:9735"
+    },
+    {
+     "network": "tcp",
+     "addr": "2gctyyg7vnwyabhryghos7bkpa6ycxid2o5nbifonx62knnr6nghxsqd.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "03a2872000f0e095ce1c2c9730e02b27ce6c6ec7dfb959f5f85631133658817ede",
+   "alias": "satforge-tn4-lnd",
+   "last_update": 1795910745,
+   "addresses": []
+  },
+  {
+   "pub_key": "03b1d25b536fbefd0083defabeb1794cbc8b65197303620b230c8d42172cbd4dcd",
+   "alias": "shadowbip-testnet4",
+   "last_update": 1795913699,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "gtggrzux64ynlsm3glth5kag4h3yqgt6yesq2nx7lxkda3vbz5qx27ad.onion:9735"
+    }
+   ]
+  },
+  {
+   "pub_key": "03dc5e4f06c66a47e82c0f260b1bc88e9b55a6d9f313f27ce0fc1c46b564fef15d",
+   "alias": "arena-gateway-c",
+   "last_update": 1795940268,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "100.74.66.98:19749"
+    }
+   ]
+  },
+  {
+   "pub_key": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942",
+   "alias": "clntn3.osys.com",
+   "last_update": 1750061027,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "62.164.218.78:49735"
+    },
+    {
+     "network": "tcp",
+     "addr": "[2a02:c202:2234:7688::1]:49735"
+    }
+   ]
+  },
+  {
+   "pub_key": "03f760285d9ee0848d333995ac8a48e0a6d15d7f5981877be25311e20b0be39c33",
+   "alias": "2FAlabLNtest4\ud83e\uddea",
+   "last_update": 1795931310,
+   "addresses": [
+    {
+     "network": "tcp",
+     "addr": "beu2xockaadxqtqp57oxlfnybqwcpjwvdaldfajd4tnvgjjybakxayqd.onion:9735"
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "node1_pub": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "020d84fb6ad938545c15633b38db9e3d6dc34205295359611ae817fa0c417066f7",
+   "node2_pub": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb"
+  },
+  {
+   "node1_pub": "020d84fb6ad938545c15633b38db9e3d6dc34205295359611ae817fa0c417066f7",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "026620ae2efa818a89905803ed9d0b16cc072e08ae6c74f124d2e9f063ab56139e",
+   "node2_pub": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb"
+  },
+  {
+   "node1_pub": "023de2e70b8eb26ceeea857b8003c2bf1e5c75060091c79d7d296b0b5e11c5c420",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "02ea42a190c83d8f6256cf94a0e8607d87a0b05e531aab7a4f2a8e4bf7d0d678a0",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb",
+   "node2_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b"
+  },
+  {
+   "node1_pub": "02332d8426ce3f33d2c936d73dcd9946965d62b6d9f74ae8941f921e575a5df4aa",
+   "node2_pub": "02eadfee710367bd6919264504e966757bd222c2268b9d8a517e772b9aee46fdfb"
+  },
+  {
+   "node1_pub": "02528abd8d9753089ec4bffd235409c42fa22a03745097f130c5147f5082c27a12",
+   "node2_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b"
+  },
+  {
+   "node1_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b",
+   "node2_pub": "0391a0f5677df1cfab216c04ae2d1a56812c0b5e750647390f2330a18c9d11a756"
+  },
+  {
+   "node1_pub": "030f289f0f931cd33cc3435dc5f5fc2a6a65bb0297327d43e82562aded10df74a7",
+   "node2_pub": "03f760285d9ee0848d333995ac8a48e0a6d15d7f5981877be25311e20b0be39c33"
+  },
+  {
+   "node1_pub": "022b47d50acb2f9dfeaabc0519c2c3581bdfd2b6c49d8fc1d8fb848d1b0af551df",
+   "node2_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b"
+  },
+  {
+   "node1_pub": "024e660af5b1786ff8a5ef8bdeb0a0a6ca313ad20c88026553e3be4619daf131e7",
+   "node2_pub": "03a2872000f0e095ce1c2c9730e02b27ce6c6ec7dfb959f5f85631133658817ede"
+  },
+  {
+   "node1_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b",
+   "node2_pub": "031668f9cbff7a75cfd8b969ce2f10672edf2b72e66ea7067dcfa1e66ed8f72dcb"
+  },
+  {
+   "node1_pub": "031668f9cbff7a75cfd8b969ce2f10672edf2b72e66ea7067dcfa1e66ed8f72dcb",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b",
+   "node2_pub": "031668f9cbff7a75cfd8b969ce2f10672edf2b72e66ea7067dcfa1e66ed8f72dcb"
+  },
+  {
+   "node1_pub": "025f17c2563260049cbae649699fdcbdcd3706d7c298d2d2d4ce7e49bf529c4cc4",
+   "node2_pub": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9"
+  },
+  {
+   "node1_pub": "025f17c2563260049cbae649699fdcbdcd3706d7c298d2d2d4ce7e49bf529c4cc4",
+   "node2_pub": "02bf834901a65ed21af3c45c9c02e03213f56034e9b2a514ece11e9b9e7b4c4859"
+  },
+  {
+   "node1_pub": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9",
+   "node2_pub": "03dc5e4f06c66a47e82c0f260b1bc88e9b55a6d9f313f27ce0fc1c46b564fef15d"
+  },
+  {
+   "node1_pub": "0227a5772c23455f1ba029dc2eb66101a740367092ccdd6eae983281402d7d3aa7",
+   "node2_pub": "03e30eba5bcabfa9be245c71384945e7139a773039fbe2f1d9c3a67189c2bba942"
+  },
+  {
+   "node1_pub": "0215c58c771e3dff0516e6729ba385cc2b28323302a14cbd3f32afa0775e408d60",
+   "node2_pub": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9"
+  },
+  {
+   "node1_pub": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9",
+   "node2_pub": "02bf834901a65ed21af3c45c9c02e03213f56034e9b2a514ece11e9b9e7b4c4859"
+  },
+  {
+   "node1_pub": "0215c58c771e3dff0516e6729ba385cc2b28323302a14cbd3f32afa0775e408d60",
+   "node2_pub": "025f17c2563260049cbae649699fdcbdcd3706d7c298d2d2d4ce7e49bf529c4cc4"
+  },
+  {
+   "node1_pub": "025f17c2563260049cbae649699fdcbdcd3706d7c298d2d2d4ce7e49bf529c4cc4",
+   "node2_pub": "02bf834901a65ed21af3c45c9c02e03213f56034e9b2a514ece11e9b9e7b4c4859"
+  },
+  {
+   "node1_pub": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9",
+   "node2_pub": "03dc5e4f06c66a47e82c0f260b1bc88e9b55a6d9f313f27ce0fc1c46b564fef15d"
+  },
+  {
+   "node1_pub": "0274e26122c7b8fc11f6caaee03f8b639965ffb83196eb1a9aa1a281906898d6b9",
+   "node2_pub": "03dc5e4f06c66a47e82c0f260b1bc88e9b55a6d9f313f27ce0fc1c46b564fef15d"
+  },
+  {
+   "node1_pub": "02a77f1c8227020f132a835e18e7a7f9dad0f202ce9aa04a88e682658545906636",
+   "node2_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b"
+  },
+  {
+   "node1_pub": "02fde09add005b4e7f3f84c1e53893951caab1073ea6b825a2266a4d81d0538c3b",
+   "node2_pub": "03b1d25b536fbefd0083defabeb1794cbc8b65197303620b230c8d42172cbd4dcd"
+  },
+  {
+   "node1_pub": "0391a0f5677df1cfab216c04ae2d1a56812c0b5e750647390f2330a18c9d11a756",
+   "node2_pub": "03b1d25b536fbefd0083defabeb1794cbc8b65197303620b230c8d42172cbd4dcd"
+  }
+ ]
+}

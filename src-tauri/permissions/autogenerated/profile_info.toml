@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-info"
+description = "Enables the profile_info command without any pre-configured scope."
+commands.allow = ["profile_info"]
+
+[[permission]]
+identifier = "deny-profile-info"
+description = "Denies the profile_info command without any pre-configured scope."
+commands.deny = ["profile_info"]

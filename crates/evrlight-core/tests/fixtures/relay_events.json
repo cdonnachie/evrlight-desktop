@@ -1,0 +1,191 @@
+{
+ "_comment": "Raw signed events captured from wss://nostr4evr.evrmorecoin.org on 2026-11-29 (public data).",
+ "offers": [
+  {
+   "content": "{\"offer_id\":\"a0d0c9c6335e80e06e1679caf830e776cf126e2a22c81c1f12a9cd29b4bd8cc3\",\"pubkey\":\"02f3f2630bd4ddd5a7c75704b5df5c09bdd8489d4979855e130a88b40ecf1bd8e0\",\"seller_pubkey\":\"992063b3a45254979c6a20aa62c7ba78ca5c9aeb1ed0fe2aa31b481324e9ee8d\",\"asset_name\":\"SWAPASSET\",\"asset_min_amount\":15,\"asset_max_amount\":40,\"fee_type\":\"percentage\",\"fee\":2,\"rate_asset_per_btc\":20000000,\"evr_bundle_amount\":2,\"rate_evr_per_btc\":100000000,\"network\":\"testnet\",\"buyer_protocol_version\":3}",
+   "created_at": 1795914332,
+   "id": "32ec9a810891ea715b661b85f7d52e3a8b7775394f2d1b38ac6bbccfc0d10d9f",
+   "kind": 10042,
+   "pubkey": "eb36d560d13eaaefd947d64131078a1aecd21b7c66eb62d8184ce27ff5b892ae",
+   "sig": "a4bcb9db26608b5126191a6c24ee9d657d4a272d33286226a36bc496cd11b1ad06233ea29a64e01a2fe7a6e1c45bda5bdc762444e8b4c1259aa585b0f7a479ad",
+   "tags": []
+  },
+  {
+   "content": "{\"offer_id\":\"4bd04f4afa06186c6917e5027e6403c5fbb35cba92db24a2ab9112075456f043\",\"pubkey\":\"02662d6ee8b04ec544f77a54708dc81a823f0d62f6e44bdb709845d8e4da1be970\",\"seller_pubkey\":\"b652cfc254e856573b197d390d5b83662433b524830a785cba08de82477e265b\",\"asset_name\":\"SWAPASSET\",\"asset_min_amount\":2,\"asset_max_amount\":20,\"fee_type\":\"percentage\",\"fee\":2,\"rate_asset_per_btc\":20000000,\"evr_bundle_amount\":2,\"rate_evr_per_btc\":100000000,\"network\":\"testnet\",\"buyer_protocol_version\":3}",
+   "created_at": 1790461332,
+   "id": "b65946e338848439031792f011c9d8425780b8ff04a73061d9539e2f637529a6",
+   "kind": 10042,
+   "pubkey": "97eabab7de2e820aea6a8e1797613d96b01179923fdd6269870d6ccb92e20a24",
+   "sig": "26c8085ba51e7e9d6f05a727828457f4285e4701e911264269d26a7492f52ca61a8015aca0d473fe118aabf708dc79218ae382ce651fa03b56fd49e9f4b96e52",
+   "tags": []
+  },
+  {
+   "content": "{\"offer_id\":\"7bb92369452d4300ac750a7ef9283843761218c2933e8ca501da8d9374832751\",\"pubkey\":\"0343a47a4349b74fcb4381820ebfbf2d6b0077a4180c2e5d81ba51d8eef5da9f99\",\"seller_pubkey\":\"501d3b7922c27ee668bfce8a9e64164cff2b0cb92360d4ddd1410170c1b0c623\",\"asset_name\":\"SWAPASSET\",\"asset_min_amount\":1,\"asset_max_amount\":10,\"fee_type\":\"percentage\",\"fee\":2,\"rate_asset_per_btc\":20000000,\"evr_bundle_amount\":2,\"rate_evr_per_btc\":100000000,\"network\":\"testnet\",\"buyer_protocol_version\":3}",
+   "created_at": 1790456333,
+   "id": "7a6d972d43009cdf4f4d4103ca4c3ad8ac837ca91baa95be7f349b4c322373e7",
+   "kind": 10042,
+   "pubkey": "2383a3a6cb928139d6709a86d1b294fc631e8321779b75aa04f2237a77eec9fa",
+   "sig": "eb943dd7c233926833cfb83da9f95783506a1fa58a7bba2efb4fa767a79a50ae25f40e0b13e1534453ee323ac513440fcbafdea7ffe7ecbfbe02e39aaf2a5535",
+   "tags": []
+  },
+  {
+   "content": "{\"offer_id\":\"309a631f944c14aaae08c4caa72d0f5b58a6e24daf3b7e027dc4088f418d420c\",\"pubkey\":\"021d557f16bbf4b8dc0544c0dec7234e80a3789e252a689fac9f25f1fcad812af6\",\"seller_pubkey\":\"9a51251fb28e342ab41ab5caaf505c1cba87bad241db06d3bc90d99d718fead5\",\"asset_name\":\"SWAPASSET\",\"asset_min_amount\":1,\"asset_max_amount\":10,\"fee_type\":\"percentage\",\"fee\":2,\"rate_asset_per_btc\":2000000,\"evr_bundle_amount\":2,\"rate_evr_per_btc\":5803830528,\"network\":\"testnet\",\"buyer_protocol_version\":3}",
+   "created_at": 1790278624,
+   "id": "c3347ffd454490feb8635d981101b219bf256d810141ed017e82a1d61aeed5b2",
+   "kind": 10042,
+   "pubkey": "a229e87e38a9ec2590be083f3d0b4a1dd1cd8f7a37e651bbfce1a058379891e8",
+   "sig": "938ae48b52fd2245ffe6a6592ba9ee6b17e51ac77a196533be913a570e7076286b86f3870a7a55b0f89226c7ab6b892d7e9132bb2c6d32180811a7d5d3d30df1",
+   "tags": []
+  }
+ ],
+ "statuses": [
+  {
+   "content": "{\"status\":\"purchase_delivered\",\"offer_created_at\":1795575235,\"seller_pubkey\":\"992063b3a45254979c6a20aa62c7ba78ca5c9aeb1ed0fe2aa31b481324e9ee8d\",\"asset_name\":\"SWAPASSET\",\"rate_evr_per_btc\":100000000,\"amount\":2,\"seller_address\":\"n2ju2aHfpe3XLrzaUicVs4sqzanVK1vzrc\",\"buyer_address\":\"n3xAugfcdJeEfR7MDkgZsQqZ6exVwLNUXj\",\"asset_amount\":26,\"rate_asset_per_btc\":20000000}",
+   "created_at": 1795575740,
+   "id": "be567e537dc54a6418ea5ded2097635252bd28cc8638b529deda548bdb593132",
+   "kind": 30042,
+   "pubkey": "eb36d560d13eaaefd947d64131078a1aecd21b7c66eb62d8184ce27ff5b892ae",
+   "sig": "636fe14a4e4e6ad46d037d08b2b2d834500b68f2afd5566e854ce839dfd4a285cbca4c914bcf0da934bb55d151411b46799dc692fb1236488a8c72c784a81068",
+   "tags": [
+    [
+     "d",
+     "c94c1374bef533159e89eb396c0860193361538cbcb070fbbe5ea519d6abd9b7"
+    ],
+    [
+     "e",
+     "311c7bf5e5272481dbf9591fd05e068094abbdfb92de5e03ef88af82760b7f7b"
+    ],
+    [
+     "p",
+     "5ef81f4af05cdf4378cab4169d3fe5f5f4d7b2948d164b2852277b1be0327431"
+    ]
+   ]
+  },
+  {
+   "content": "{\"status\":\"buyer_invoice_settled\",\"offer_created_at\":1790977716,\"seller_pubkey\":\"5eeb241dc3501fab2b41b720850610e9364fba0145bc096b5c9c10d8f777f872\",\"asset_name\":\"SWAPASSET\",\"rate_evr_per_btc\":100000000,\"amount\":2,\"seller_address\":\"n2ju2aHfpe3XLrzaUicVs4sqzanVK1vzrc\",\"buyer_address\":\"n3xAugfcdJeEfR7MDkgZsQqZ6exVwLNUXj\",\"asset_amount\":25,\"rate_asset_per_btc\":20000000}",
+   "created_at": 1790978291,
+   "id": "c1d877d7501b91dad210c82fa7642fb9f7f248ab7a55da5a42f1e26cd6384d09",
+   "kind": 30042,
+   "pubkey": "eb36d560d13eaaefd947d64131078a1aecd21b7c66eb62d8184ce27ff5b892ae",
+   "sig": "a52712a56fb3f0a8b00ccc3874be0ab9e6aed257a164901a3882541a0efc42187e4b4f1f991dd44bb1d52b19220eb7fd497dc017a2dc332887d545c795a0dcb9",
+   "tags": [
+    [
+     "d",
+     "8006bf8d06fe0d2732c4456d9acd3adac033ea8f86e5fd6177108a7bd9a655b3"
+    ],
+    [
+     "e",
+     "4050275a2efce47be255a547a18c6e03ffa3cc503cf1267a4be0cd6a809a2182"
+    ],
+    [
+     "p",
+     "3d855f8cfd29455a2ee73a3528e719a31678abab037150dba4cd11df2cda92b1"
+    ]
+   ]
+  },
+  {
+   "content": "{\"status\":\"buyer_never_paid\",\"offer_created_at\":1790974349,\"seller_pubkey\":\"5eeb241dc3501fab2b41b720850610e9364fba0145bc096b5c9c10d8f777f872\",\"asset_name\":\"SWAPASSET\",\"reason\":\"failure\"}",
+   "created_at": 1790975317,
+   "id": "b7f72f779fc272ff427a0a8257fdcf40f637c272ea58996c4b987a3ddef0676b",
+   "kind": 30042,
+   "pubkey": "eb36d560d13eaaefd947d64131078a1aecd21b7c66eb62d8184ce27ff5b892ae",
+   "sig": "85de031dfa1205bf7d5b28fd23027ec8233e4b68c3abfae15a308a39d0f607aaf6f4f37959ea99e161070769506020ad7009642906980e251e06a84f73c8ab92",
+   "tags": [
+    [
+     "d",
+     "ce26d85a3a03344c878bec02189ff66a923a7389ae9f022bb029847aa348edbb"
+    ],
+    [
+     "e",
+     "ce227eb77a0874853293638abdb0b254f33fff691c4c6e9fc128b79a08c1fa7c"
+    ],
+    [
+     "p",
+     "6a0e338b0ae2b079f05e62fad3b11f130da66f2f623f46f3208d0c8a2f024da6"
+    ]
+   ]
+  },
+  {
+   "content": "{\"status\":\"funding_failed\",\"offer_created_at\":1790805523,\"seller_pubkey\":\"7c220f27e42ee11907fde15047eddd100e9dda59614047b02045289ecd4109a1\",\"asset_name\":\"SWAPASSET\",\"reason\":\"lease_rejected\"}",
+   "created_at": 1790805658,
+   "id": "2cfba303674028d0e38862612495a7da72b9343d6823c3d0eafe5fdc099cadb0",
+   "kind": 30042,
+   "pubkey": "eb36d560d13eaaefd947d64131078a1aecd21b7c66eb62d8184ce27ff5b892ae",
+   "sig": "51cb29a1c93e76610d663bfca453cb120e7722e6f41e19fa7e87cad9014de5fe83d60b076f13f84bcb5b127df219e86adbddd7d4b940c2cd1a62b527252b4876",
+   "tags": [
+    [
+     "d",
+     "1ea321b28b7821d501263b5c4e927e2c2c46842893d94e784a3aca708b0de837"
+    ],
+    [
+     "e",
+     "cf71c4d209f2b15d7696a9cc79e46e719b43977ecd35c1ac1d494bdc3b267f3e"
+    ],
+    [
+     "p",
+     "ddc9df6c15354bd5446c59b0f097168521123df003b843b5bc13d79cc037facd"
+    ]
+   ]
+  },
+  {
+   "content": "{\"status\":\"offer_taken\",\"offer_created_at\":1790012519,\"seller_pubkey\":\"9a51251fb28e342ab41ab5caaf505c1cba87bad241db06d3bc90d99d718fead5\",\"asset_name\":\"SWAPASSET\"}",
+   "created_at": 1790012669,
+   "id": "7720fb59c323b50647f365acae67adab9386c4de2ef061b31b3e49094c79cff1",
+   "kind": 30042,
+   "pubkey": "a229e87e38a9ec2590be083f3d0b4a1dd1cd8f7a37e651bbfce1a058379891e8",
+   "sig": "1289b1d8a4d799e3b9132f08c7110d3e1e5ad535e77c449bc94fbf2358d6c0a33be774dc9bfca4db672f418da81f93154aecbec41affc7b83d6c30e994f02880",
+   "tags": [
+    [
+     "d",
+     "1d7734b4a77db6d54aea101d163e5715d9e44c6298aae627a1d30856e0266b91"
+    ],
+    [
+     "e",
+     "0806e03eab748dbe1d93948006fc0c25fb9a6c2dc5fcff66a1ed50cdacae9c39"
+    ]
+   ]
+  },
+  {
+   "content": "{\"status\":\"acceptance_rejected\",\"offer_created_at\":1790008314,\"seller_pubkey\":\"9a51251fb28e342ab41ab5caaf505c1cba87bad241db06d3bc90d99d718fead5\",\"asset_name\":\"SWAPASSET\",\"reason\":\"insufficient_seller_balance\"}",
+   "created_at": 1790008776,
+   "id": "eb60f3d4cfb9530b71ffc7f25a08cb0a732a2336d745aeea1df0ad85547e8a88",
+   "kind": 30042,
+   "pubkey": "a229e87e38a9ec2590be083f3d0b4a1dd1cd8f7a37e651bbfce1a058379891e8",
+   "sig": "a907bcf853dd179ffaf3ef59a92ffc6462e5b250b848cabf4f9bd2a8b1e2cddc116d3ac8067ca4be9dca0a7b4ee0418e5bf12a8816be5fe5c71f84976a8c4160",
+   "tags": [
+    [
+     "d",
+     "cdcc4716728b7671d7bd76c1c6300040258a202ef62ef9ffbef1c691a6bdb271"
+    ],
+    [
+     "e",
+     "7a53b7c54e6fa3a3496c062308746b420ed81958f0cf4b073eb041a2bd121f65"
+    ],
+    [
+     "p",
+     "e0201f5f661314137a7806d446c1704a5e852dccd7290bfe607a5366f8118a05"
+    ]
+   ]
+  }
+ ],
+ "ads": [
+  {
+   "content": "{\"network\":\"testnet\",\"fee\":2,\"fee_type\":\"percentage\",\"persistent_or_ephemeral\":\"persistent\",\"seller_protocol_version\":1,\"supported_asset_name\":\"\"}",
+   "created_at": 1795914932,
+   "id": "b31dea21e1c5981eab35b43c6ed750428685dc38788b2d3ca72fc8f0f6cdf8f9",
+   "kind": 10046,
+   "pubkey": "eb36d560d13eaaefd947d64131078a1aecd21b7c66eb62d8184ce27ff5b892ae",
+   "sig": "01db33113758bd40a93a837989fe007b9313571baf668b164fa86d82c20d74f1f313972ab123ff8aa6fac5c66e5cf1ca9d924b1d29946d94889dc357d7fdbbe1",
+   "tags": []
+  },
+  {
+   "content": "{\"network\":\"testnet\",\"fee\":2,\"fee_type\":\"percentage\",\"persistent_or_ephemeral\":\"ephemeral\",\"seller_protocol_version\":1,\"supported_asset_name\":\"\"}",
+   "created_at": 1790461039,
+   "id": "f53246c22af81c6292b86e7a8d6b1bd2cf63ed1e560d82a85c239b89951b8167",
+   "kind": 10046,
+   "pubkey": "97eabab7de2e820aea6a8e1797613d96b01179923fdd6269870d6ccb92e20a24",
+   "sig": "1747e165013ef2174d84dbb28b07b8fc7f671cac23016fed8d2b815e9a4f768979c8f7af3d302a77038c1348d090fcab5726ca8c5d90373e5303b02f65bc1de0",
+   "tags": []
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-managed-lnd-wallet"
+description = "Enables the managed_lnd_wallet command without any pre-configured scope."
+commands.allow = ["managed_lnd_wallet"]
+
+[[permission]]
+identifier = "deny-managed-lnd-wallet"
+description = "Denies the managed_lnd_wallet command without any pre-configured scope."
+commands.deny = ["managed_lnd_wallet"]

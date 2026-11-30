@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-create-listing"
+description = "Enables the create_listing command without any pre-configured scope."
+commands.allow = ["create_listing"]
+
+[[permission]]
+identifier = "deny-create-listing"
+description = "Denies the create_listing command without any pre-configured scope."
+commands.deny = ["create_listing"]
