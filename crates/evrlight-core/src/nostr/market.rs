@@ -753,6 +753,7 @@ impl SellerTransport for Marketplace {
             listing.sats_per_unit,
             listing.created_at,
             listing.expires_at,
+            events::buy_link(listing.network, &listing.asset_name, &listing.seller_pubkey).as_deref(),
         );
         let event = identity.sign(draft).await?;
         if self.pool.publish(&event).await?.accepted.is_empty() {

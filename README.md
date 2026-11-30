@@ -52,6 +52,7 @@ does and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for what was built.
 | Built-in Lightning node: funding address, opening a channel, being paid through it | **Passing** with real LND on regtest. On testnet4 only the parts that need no coins were run |
 | Built-in Lightning node: closing a channel, sending coins out | **Not built** |
 | A complete purchase on the public testnets (Evrmore testnet + Bitcoin testnet4) | **Done once**, by one person playing both sides on one computer, paying from an LND node |
+| A purchase made from the reference buyer web page instead of this app | **Done once** on 2026-11-30, verified on chain: the page claimed the contract this app funded |
 | A purchase between independent parties, or paid from a phone wallet | **Not yet run** |
 | macOS / Linux | **Not yet built or tested** (developed on Windows 11) |
 

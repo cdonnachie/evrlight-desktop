@@ -141,7 +141,8 @@ the protocol verifiable from source, and it removes the third party:
 
 - our buyer can take offers from our seller **and** (unverified live, format-verified)
   from an existing swapservice;
-- the reference buyer page should be able to take our seller's offers (not yet tested).
+- the reference buyer page should be able to take our seller's offers (tested
+  once, on 2026-11-30: it bought from our seller and claimed on chain).
 
 ```
 React UI ── Tauri commands (narrow, no secrets cross this line)

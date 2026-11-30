@@ -894,7 +894,18 @@ pub async fn preview_listing_announcement(state: State<'_, AppState>, listing: N
     if !(sensible(new.min_quantity) && sensible(new.max_quantity) && sensible(new.sats_per_unit)) {
         return Err("Enter the quantities and the price first.".into());
     }
-    Ok(evrlight_core::nostr::events::announcement_text(rt.settings.network, &new.asset_name, new.min_quantity, new.max_quantity, new.sats_per_unit))
+    let link = rt
+        .market
+        .identity_pubkey()
+        .and_then(|pubkey| evrlight_core::nostr::events::buy_link(rt.settings.network, &new.asset_name, &pubkey));
+    Ok(evrlight_core::nostr::events::announcement_text(
+        rt.settings.network,
+        &new.asset_name,
+        new.min_quantity,
+        new.max_quantity,
+        new.sats_per_unit,
+        link.as_deref(),
+    ))
 }
 
 #[tauri::command]

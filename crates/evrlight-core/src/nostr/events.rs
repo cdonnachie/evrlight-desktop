@@ -517,10 +517,62 @@ fn plain_number(x: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// The Evrmore project's reference EvrLight buyer: a web page that speaks
+/// this protocol and can buy from one of our listings with nothing installed
+/// but a Lightning wallet. It is not part of this application and is not
+/// under our control.
+pub const REFERENCE_BUYER_PAGE: &str = "https://evrmoreorg.github.io/EvrLight_buyer/";
+
+/// Percent-encoding of one query-string value (RFC 3986 unreserved set kept).
+/// Asset names can hold `#`, `/` and `~`, which must not be left raw.
+fn query_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// A link that opens the reference buyer page on one seller's offers for one
+/// asset, so that somebody can buy without installing anything.
+///
+/// It carries nothing private: the asset name and the seller's public
+/// identity are both in the offer that page reads anyway, and
+/// `buyer_privkey=random` asks it to use a fresh throwaway Nostr identity
+/// rather than prompting the visitor for a key (that page refuses a real key
+/// in a URL). `None` for a private test chain, which a public page cannot
+/// reach, and for a malformed identity.
+///
+/// The interface builds the same link for its copy button; keep this and
+/// `src/lib/buyLink.ts` in step.
+pub fn buy_link(network: Network, asset: &str, seller_pubkey: &str) -> Option<String> {
+    match network {
+        Network::Testnet => {}
+        Network::Regtest => return None,
+    }
+    if !is_hex_of_len(seller_pubkey, 64) {
+        return None;
+    }
+    Some(format!(
+        "{REFERENCE_BUYER_PAGE}?network=testnet&coin={}&seller_keys={seller_pubkey}&buyer_privkey=random",
+        query_escape(asset)
+    ))
+}
+
 /// The words of a listing's announcement. Plain text for people: it says
-/// what is for sale, that it is not real money, and that the note itself
-/// cannot be bought from.
-pub fn announcement_text(network: Network, asset: &str, min_quantity: f64, max_quantity: f64, sats_per_unit: f64) -> String {
+/// what is for sale, that it is not real money, that the note itself cannot
+/// be bought from, and where it can be bought instead.
+pub fn announcement_text(
+    network: Network,
+    asset: &str,
+    min_quantity: f64,
+    max_quantity: f64,
+    sats_per_unit: f64,
+    buy_link: Option<&str>,
+) -> String {
     let (chain, warning) = match network {
         Network::Testnet => ("Evrmore testnet", "TESTNET: these are test assets and test coins. They have no real value."),
         Network::Regtest => ("a private Evrmore test chain", "PRIVATE TEST CHAIN: nothing here exists outside one developer's computer."),
@@ -530,8 +582,14 @@ pub fn announcement_text(network: Network, asset: &str, min_quantity: f64, max_q
     } else {
         format!("{} to {} per sale", plain_number(min_quantity), plain_number(max_quantity))
     };
+    let how_to_buy = match buy_link {
+        Some(link) => format!(
+            "This note is an announcement only and cannot be bought from. To buy, open this page in a browser and pay with a Lightning wallet:\n{link}\n\nThat page is the Evrmore project's own EvrLight buyer, not this application."
+        ),
+        None => "This note is an announcement only and cannot be bought from. To buy, open the listing in EvrLight Desktop or on the EvrLight buyer page, connected to a relay this note is on.".to_string(),
+    };
     format!(
-        "Selling {asset} on {chain}: {quantity}, at {} sats each, paid over Bitcoin Lightning (test network) using EvrLight.\n\n{warning}\n\nThis note is an announcement only and cannot be bought from. To buy, open the listing in EvrLight Desktop or on the EvrLight buyer page, connected to a relay this note is on.",
+        "Selling {asset} on {chain}: {quantity}, at {} sats each, paid over Bitcoin Lightning (test network) using EvrLight.\n\n{warning}\n\n{how_to_buy}",
         plain_number(sats_per_unit)
     )
 }
@@ -540,6 +598,7 @@ pub fn announcement_text(network: Network, asset: &str, min_quantity: f64, max_q
 ///
 /// `created_at` is the listing's own creation time, so that building it
 /// again gives the very same event and a retry cannot post a second note.
+#[allow(clippy::too_many_arguments)]
 pub fn announcement_draft(
     network: Network,
     asset: &str,
@@ -548,6 +607,7 @@ pub fn announcement_draft(
     sats_per_unit: f64,
     created_at: u64,
     expires_at: Option<u64>,
+    buy_link: Option<&str>,
 ) -> EventDraft {
     let mut tags = vec![
         vec!["client".to_string(), CLIENT_TAG.to_string()],
@@ -557,7 +617,7 @@ pub fn announcement_draft(
     if let Some(t) = expires_at {
         tags.push(vec!["expiration".to_string(), t.to_string()]);
     }
-    EventDraft { kind: KIND_NOTE, content: announcement_text(network, asset, min_quantity, max_quantity, sats_per_unit), tags, created_at }
+    EventDraft { kind: KIND_NOTE, content: announcement_text(network, asset, min_quantity, max_quantity, sats_per_unit, buy_link), tags, created_at }
 }
 
 /// NIP-09 deletion request for one of our own events.
@@ -909,26 +969,53 @@ mod tests {
         assert_eq!(p.pubkey, signer.public_key());
     }
 
+    #[test]
+    fn a_buy_link_names_the_asset_and_the_seller_and_carries_nothing_else() {
+        const SELLER: &str = "fa58ba1ac4d03440523d8ec831b3b8b4187e13b0c72ed933834aa64d4c0010e2";
+        let link = buy_link(Network::Testnet, "EVRLIGHT_TEST", SELLER).unwrap();
+        // The exact string the interface must also produce; see src/lib/buyLink.ts.
+        assert_eq!(
+            link,
+            "https://evrmoreorg.github.io/EvrLight_buyer/?network=testnet&coin=EVRLIGHT_TEST\
+             &seller_keys=fa58ba1ac4d03440523d8ec831b3b8b4187e13b0c72ed933834aa64d4c0010e2&buyer_privkey=random"
+        );
+        // A unique asset's "#" has to be escaped or it would cut the link short.
+        let unique = buy_link(Network::Testnet, "EVRLIGHT_DEMO#EvrLight", SELLER).unwrap();
+        assert!(unique.contains("coin=EVRLIGHT_DEMO%23EvrLight"), "{unique}");
+        assert!(!unique.contains('#'));
+        // No private test chain (the page cannot reach it) and no malformed key.
+        assert_eq!(buy_link(Network::Regtest, "EVRLIGHT_TEST", SELLER), None);
+        assert_eq!(buy_link(Network::Testnet, "EVRLIGHT_TEST", "nope"), None);
+        assert_eq!(buy_link(Network::Testnet, "EVRLIGHT_TEST", &SELLER.replace('f', "g")), None);
+    }
+
     #[tokio::test]
     async fn a_listing_announcement_is_a_plain_note_that_says_what_it_is() {
-        let text = announcement_text(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0);
+        let text = announcement_text(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0, None);
         assert!(text.starts_with("Selling EVRLIGHT_TEST on Evrmore testnet: 1 to 10 per sale, at 1000 sats each,"), "{text}");
         assert!(text.contains("TESTNET") && text.contains("no real value"));
         assert!(text.contains("announcement only and cannot be bought from"));
         // One size only, fractions, and prices below one sat read naturally.
-        assert!(announcement_text(Network::Testnet, "PASS", 1.0, 1.0, 15000.0).contains(": 1 per sale, at 15000 sats each"));
-        assert!(announcement_text(Network::Testnet, "NOTE", 0.5, 2.25, 0.3).contains(": 0.5 to 2.25 per sale, at 0.3 sats each"));
-        assert!(announcement_text(Network::Regtest, "PASS", 1.0, 1.0, 1.0).contains("private Evrmore test chain"));
+        assert!(announcement_text(Network::Testnet, "PASS", 1.0, 1.0, 15000.0, None).contains(": 1 per sale, at 15000 sats each"));
+        assert!(announcement_text(Network::Testnet, "NOTE", 0.5, 2.25, 0.3, None).contains(": 0.5 to 2.25 per sale, at 0.3 sats each"));
+        assert!(announcement_text(Network::Regtest, "PASS", 1.0, 1.0, 1.0, None).contains("private Evrmore test chain"));
         assert!(!text.contains("e-") && !text.contains(".0 "));
 
-        let draft = announcement_draft(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0, NOW, Some(NOW + 3600));
+        // With a link, the note says where to buy and nothing else changes.
+        let linked = announcement_text(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0, Some("https://example.invalid/?coin=X"));
+        assert!(linked.starts_with("Selling EVRLIGHT_TEST on Evrmore testnet: 1 to 10 per sale,"));
+        assert!(linked.contains("cannot be bought from. To buy, open this page in a browser"));
+        assert!(linked.contains("https://example.invalid/?coin=X"));
+        assert!(linked.contains("not this application"));
+
+        let draft = announcement_draft(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0, NOW, Some(NOW + 3600), None);
         assert_eq!(draft.kind, 1);
         assert_eq!(draft.created_at, NOW);
         assert!(draft.tags.contains(&vec!["expiration".to_string(), (NOW + 3600).to_string()]));
         assert!(draft.tags.contains(&vec!["t".to_string(), "evrlight".to_string()]));
         // No reply, mention or reference tags: it is nobody's reply and names no buyer.
         assert!(draft.tags.iter().all(|t| !["e", "p", "a", "q"].contains(&t[0].as_str())));
-        let unlimited = announcement_draft(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0, NOW, None);
+        let unlimited = announcement_draft(Network::Testnet, "EVRLIGHT_TEST", 1.0, 10.0, 1000.0, NOW, None, None);
         assert!(unlimited.tags.iter().all(|t| t[0] != "expiration"));
 
         // Built twice, it is the same event: a retry cannot post a second note.

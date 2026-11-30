@@ -403,6 +403,12 @@ when creating it. The application then publishes one plain text note:
   the same event id: a retry after a failed publish cannot post a second note.
 - **Shown before it is sent.** The listing form displays the exact words,
   produced by the same function that produces the note.
+- **It carries a link to the reference buyer page**, filtered to this asset
+  and this seller, with `buyer_privkey=random` so a visitor is not asked for
+  a key. The link holds nothing private: the asset name and the seller's
+  public identity are both in the offer that page reads anyway. A purchase
+  has been made this way once; see the claims table at the end. The same link
+  is on the seller's own listing row, to paste anywhere.
 - **Taken down as far as Nostr allows.** It carries the listing's expiry as a
   NIP-40 `expiration` tag (when the listing has one), and withdrawing or
   expiring the listing sends a NIP-09 deletion request. Both are requests:
@@ -524,7 +530,7 @@ addresses (use a VPN or Tor at the system level).
 | A buyer and seller both running this app complete a trade through a relay | **Tested** against a local relay, including with real LND and a real Evrmore node |
 | This app connects to the public relay over TLS and receives events | **Tested** (read-only) |
 | This app buys from the live demo swapservice | **Not tested.** The service had not refreshed its offer for ~15 hours when checked, and a live attempt needs a funded testnet Lightning wallet. |
-| The reference buyer *page* (in a browser) buys from this app | **Not tested** end to end. Its validation code accepts our offers and messages; nobody has clicked through it against a running seller. |
+| The reference buyer *page* (in a browser) buys from this app | **Tested once**, on 2026-11-30: the page took a listing, this app issued the hold invoice and funded the contract, the page claimed it, and the invoice settled with the preimage the page had shown. Transaction ids in `TEST_REPORT.md`. Driven by automation, not by a person with a phone wallet. |
 | This app publishes to the public relay | **Tested for listings**: one testnet listing was published to the reference relay on 2026-11-29 and read back intact with its endorsement. One price suggestion was published from the application on 2026-11-30 and read back by a separate read-only query, with the reference's four fields and this application's two tags; replacing and withdrawing one there were not checked. |
 | The reference buyer page shows this app's listing | **Seen once**, by the project owner on 2026-11-30: asset, rate, quantity range and "Untaken". ("Untaken" is fixed text on every row of that page; it removes a row while an `offer_taken` status stands and has no sales history, so a listing that has sold and reopened reads "Untaken" again.) |
 | A real price suggestion from the reference page passes this app's checks | **Tested** on the one such event found on the public relay |
@@ -532,6 +538,6 @@ addresses (use a VPN or Tor at the system level).
 | The reference page or any other software shows this app's price suggestions | **No.** The reference page shows only its own. |
 | Any other Nostr client understands these listings | **No.** They are custom kinds. |
 
-To connect the remaining dots: run the walkthrough in `WALKTHROUGH.md` on
-testnet with a funded wallet, then open the reference buyer page against the
-same relay and take one of this app's listings.
+To connect the remaining dots: have somebody else run the walkthrough in
+`WALKTHROUGH.md` on testnet, from their own computer, buying with a phone
+wallet from the reference buyer page.

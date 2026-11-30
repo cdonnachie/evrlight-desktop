@@ -18,6 +18,7 @@ Windows 11 Pro, Rust 1.93.1, Node 24.14.1. How to repeat each tier:
 | Built-in Lightning node, real LND 0.21.8 (see below) | verified download; lifecycle on regtest; funding, channels and a payment on regtest; light-client sync of Bitcoin testnet4 with live peer suggestions | **4 passed, 0 failed** |
 | Built-in Lightning node through the application's own windows | set up by the project owner in a development build, on testnet4 | **Worked**, with the defects listed below |
 | Purchase on the public test networks | one sale, both sides on one computer, 2026-11-29 (see below) | **Completed; verified on chain** |
+| Purchase made from the reference buyer web page, not from this app | one sale, 2026-11-30 (see below) | **Completed; verified on chain** |
 | Purchase between independent parties, or paid from a wallet other than LND | — | **Not run** |
 | macOS, Linux | — | **Not run** |
 
@@ -298,7 +299,40 @@ been published there with the per-asset keys.
 Also seen on 2026-11-30, by the project owner: the reference buyer page
 listing this application's `EVRLIGHT_TEST` offer with the right rate and
 quantity range. That is the first time other software has displayed one of
-its listings. Nobody has yet bought through that page.
+its listings.
+
+### A purchase made from the reference buyer page (2026-11-30)
+
+The page was opened at its published address with `network=testnet`,
+`coin=EVRLIGHT_TEST`, the seller's identity as `seller_keys` and
+`buyer_privkey=random`, which left it showing one listing: this
+application's, marked "Untaken". Quantity 1 and a delivery address were
+entered there. The page asked for 1,002 sats — 1,000 for the asset, about 1
+EVR towards the buyer's own claim fee, 1 sat of seller fee — and displayed
+the secret it had generated.
+
+This application's seller then issued the hold invoice for 1,002 sats, whose
+payment hash matched that secret. The invoice was paid from a separate LND
+node (routing fee 1 msat), the seller funded the contract, and the page
+claimed it:
+
+| Step | Value |
+|---|---|
+| Contract address | `2N3UDRc228vb7sbt8WezcST9WLrqHVJHzDK` |
+| Deposit, funded by this application | `35cf9d395d7e2f64edf4b2be10d943b00963f4ce4bde387ac26667f457e1b027` |
+| Claim, built and broadcast by the page | `7fa34a63ab7b09dd96fe5fb17a16ef705a5eca151c57d3791d42e44a920541c2` |
+| Preimage revealed by the settled invoice | `8bcdae42514dc291c6bf48158ddc2dd1c6df5d7955e708fdb96528d4529431a8` |
+
+Both transactions confirmed. 1 EVRLIGHT_TEST and 0.9825 EVR arrived at the
+delivery address, 998 units of change went back to the seller, and the
+listing carried on being offered. The settled invoice revealed the same
+preimage the page had shown before payment, so both legs agree.
+
+Three things this does not show. The buyer's side was driven by browser
+automation rather than a person with a phone, and both sides were one person
+on one computer. And the deployed copy of that page is older than its
+repository: the repository has a guard against broadcasting the claim within
+five blocks of the timelock, which the deployed copy does not.
 
 ## Defects found after the first sale of a one-of-one asset
 
@@ -599,8 +633,9 @@ the numbers above:
   complete swap. It has not been paid through a routed (multi-hop) path, and
   a refund with it has only been seen on regtest with a hand-configured node.
 - No Lightning wallet other than LND has paid one of these invoices.
-- Nothing has been bought from the existing EvrLight demo service, and the
-  reference buyer page has not bought from this application.
+- Nothing has been bought from the existing EvrLight demo service. The
+  reference buyer page has bought from this application once, driven by
+  automation rather than by a person with a phone wallet.
 - One listing has been published to a public relay and read back, and the
   reference buyer page has displayed it. One price suggestion has been
   published there and read back. No status update, replacement or withdrawal

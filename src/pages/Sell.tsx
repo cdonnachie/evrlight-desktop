@@ -4,6 +4,7 @@ import {
   Badge,
   Callout,
   Check,
+  CopyButton,
   ErrorNote,
   Field,
   Loading,
@@ -11,6 +12,7 @@ import {
   Panel,
   StateBadges,
 } from "../components/ui";
+import { buyLink } from "../lib/buyLink";
 import {
   formatAge,
   formatBaseUnits,
@@ -421,6 +423,10 @@ function ListingRow({ listing, now, onChanged }: { listing: Listing; now: number
     onChanged();
   });
   const canWithdraw = listing.status === "active" || listing.status === "paused";
+  // While a listing is open, anyone can buy it from the reference buyer page
+  // without installing this application. Only offered for listings that are
+  // actually open, so the link never points at nothing.
+  const link = canWithdraw ? buyLink(listing.network, listing.asset_name, listing.seller_pubkey) : null;
   return (
     <li>
       <div className="row">
@@ -447,6 +453,9 @@ function ListingRow({ listing, now, onChanged }: { listing: Listing; now: number
           )}
         </span>
         <span className="right">
+          {link ? (
+            <CopyButton value={link} label="Copy buy link" what={`to buy ${listing.asset_name} on the EvrLight buyer page`} />
+          ) : null}
           {canWithdraw ? (
             <button type="button" className="btn btn-small" disabled={asking || withdraw.busy} onClick={() => setAsking(true)}>
               {withdraw.busy ? "Withdrawing…" : "Withdraw"}
