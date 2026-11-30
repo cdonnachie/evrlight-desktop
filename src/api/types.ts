@@ -266,6 +266,8 @@ export interface Listing {
   announce?: boolean;
   /** Set once that note has been published. */
   announcement_id?: string | null;
+  /** Whether the relays have been asked to delete that note. */
+  announcement_retracted?: boolean;
 }
 
 export interface NewListing {

@@ -198,6 +198,22 @@ The demo service's notes also carry the buyer's key (`p` tag), quantities,
 and the **buyer's delivery address**. This application publishes none of
 those.
 
+**How a status is read.** The kind is replaceable, so a relay keeps only the
+newest note per offer per author, and a newcomer may see only the last one.
+What each means to this application:
+
+| Status | Shown as |
+|---|---|
+| `offer_withdrawn` | Withdrawn |
+| `buyer_invoice_settled`, `purchase_delivered` | Sold |
+| `funding_failed`, `buyer_never_paid` | **Nothing**: no sale started or one fell through, and the seller goes on offering it |
+| `offer_taken`, `buyer_invoice_paid`, anything unrecognised | Taken, unless the offer event itself is newer than the note |
+
+A note counts only for an offer published by **the same key that signed the
+note**. Anyone may publish a note naming somebody else's offer id; it is kept
+under its own author and never consulted for that offer, so a stranger cannot
+make a sold or withdrawn listing look open again.
+
 Only `offer_taken` and `offer_withdrawn` change anything in this app (they
 mark the offer), and only when signed by the offer's publisher. All statuses
 are advisory: no state machine acts on them.

@@ -32,6 +32,14 @@ use crate::protocol::offer::Offer;
 use crate::protocol::pricing::FeeType;
 use crate::store::{Record, Store};
 
+/// How long to wait before asking the relays again to delete a listing's
+/// public note, after an attempt that did not get through.
+const RETRACT_RETRY_SECS: u64 = 5 * 60;
+/// The same, after a refusal that waiting will not mend on its own — no
+/// identity set up, or one that cannot sign for that note. Still tried now
+/// and then, because the identity may come back.
+const RETRACT_RETRY_GIVEN_UP_SECS: u64 = 60 * 60;
+
 #[derive(Clone, Debug)]
 pub struct SellerConfig {
     pub network: Network,
@@ -151,6 +159,12 @@ pub struct Listing {
     /// marketplace (see [`SellerTransport::announce_listing`]).
     #[serde(default)]
     pub announce: bool,
+    /// When to ask the relays again to delete the public note, after an
+    /// attempt that did not get through. `None` is "as soon as there is
+    /// reason to", which is also what every listing made before this field
+    /// existed reads as.
+    #[serde(default)]
+    pub announcement_retract_next: Option<u64>,
     /// What that announcement can be retracted by, once it has been made.
     #[serde(default)]
     pub announcement_id: Option<String>,
@@ -595,6 +609,7 @@ impl SellerEngine {
             sales_completed: 0,
             announce: new.announce,
             announcement_id: None,
+            announcement_retract_next: None,
             announcement_retracted: false,
         };
         self.save_listing(&listing)?;
@@ -674,16 +689,29 @@ impl SellerEngine {
                 // simply gone. Only the last ends the listing, and only once
                 // it has sold something: a listing that never had stock may
                 // be waiting for a delivery.
-                let held = self.wallet.asset_balances().await?.into_iter().find(|(name, _)| *name == listing.asset_name).map_or(0, |(_, amount)| amount);
-                let sale_under_way = self.store.list_active::<SellerSwap>()?.iter().any(|s| s.listing_id == listing.id);
-                if listing.sales_completed > 0 && held < min_units && !sale_under_way {
-                    listing.status = ListingStatus::SoldOut;
-                    listing.current_offer_id = None;
-                    listing.note = None;
-                    self.save_listing(&listing)?;
-                    self.note(&listing.id, &format!("Sold out: the wallet no longer holds enough {} for another sale.", listing.asset_name));
-                    self.retract_announcement(&mut listing).await;
-                    return Ok(listing);
+                // A listing that has never sold is waiting, not finished, and
+                // asking the wallet and the store costs a round trip each, so
+                // that cheap test goes first.
+                if listing.sales_completed > 0 {
+                    let held = self.wallet.asset_balance(&listing.asset_name).await?;
+                    // Any sale of this asset, not only this listing's: a
+                    // second listing of the same asset may be holding the
+                    // rest of the stock in a contract that can still come
+                    // back. Ending this one now would be for good.
+                    let sale_under_way = self
+                        .store
+                        .list_active::<SellerSwap>()?
+                        .iter()
+                        .any(|s| s.listing_id == listing.id || s.offer.asset_name == listing.asset_name);
+                    if held < min_units && !sale_under_way {
+                        listing.status = ListingStatus::SoldOut;
+                        listing.current_offer_id = None;
+                        listing.note = None;
+                        self.save_listing(&listing)?;
+                        self.note(&listing.id, &format!("Sold out: the wallet no longer holds enough {} for another sale.", listing.asset_name));
+                        self.retract_announcement(&mut listing).await;
+                        return Ok(listing);
+                    }
                 }
                 let note = format!(
                     "Waiting for {} to become spendable in the wallet (change from the last sale is unconfirmed, or the wallet does not hold enough).",
@@ -737,12 +765,24 @@ impl SellerEngine {
         match self.transport.retract_announcement(listing, &id).await {
             Ok(()) => {
                 listing.announcement_retracted = true;
+                listing.announcement_retract_next = None;
                 if let Err(e) = self.save_listing(listing) {
                     tracing::warn!("could not record that the announcement was retracted: {e}");
                 }
                 self.note(&listing.id, "Asked relays to delete the public note.");
             }
-            Err(e) => tracing::warn!("could not retract the listing's announcement yet: {e}"),
+            Err(e) => {
+                // Wait before trying again. A relay that refused this one, or
+                // an identity that cannot sign for the note at all, would
+                // otherwise be asked every few seconds for as long as the
+                // application runs.
+                let wait = if e.is_transient() { RETRACT_RETRY_SECS } else { RETRACT_RETRY_GIVEN_UP_SECS };
+                listing.announcement_retract_next = Some(self.clock.now() + wait);
+                if let Err(e) = self.save_listing(listing) {
+                    tracing::warn!("could not record when to retract the announcement again: {e}");
+                }
+                tracing::warn!(listing = %listing.id, "could not retract the listing's announcement yet, trying again in {wait}s: {e}");
+            }
         }
     }
 
@@ -937,10 +977,16 @@ impl SellerEngine {
             }
         }
         // Finished listings whose public note has not been taken down yet:
-        // the relays may have been out of reach when the listing ended.
+        // the relays may have been out of reach when the listing ended. One
+        // per pass, and never before its next attempt is due, so that this
+        // cannot crowd out the sales work that shares the same lock.
+        let now = self.clock.now();
         let finished: Vec<Listing> = self.store.list().unwrap_or_default();
         for listing in finished {
             if listing.status == ListingStatus::Active || listing.announcement_id.is_none() || listing.announcement_retracted {
+                continue;
+            }
+            if listing.announcement_retract_next.is_some_and(|due| due > now) {
                 continue;
             }
             let _g = self.guard.lock().await;
@@ -949,6 +995,7 @@ impl SellerEngine {
                     self.retract_announcement(&mut current).await;
                 }
             }
+            break;
         }
     }
 

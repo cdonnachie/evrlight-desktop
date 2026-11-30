@@ -27,6 +27,16 @@ pub trait SellerWallet: Send + Sync {
     /// spend this minute" (that is [`Self::asset_utxos`]).
     async fn asset_balances(&self) -> Result<Vec<(String, u64)>>;
 
+    /// What the wallet holds of one asset, confirmed or not.
+    ///
+    /// Separate from [`SellerWallet::asset_balances`], which asks for every
+    /// asset and is capped: an asset outside that cap would read as nothing
+    /// held, which for a seller means a listing ending as sold out while the
+    /// stock is sitting there.
+    async fn asset_balance(&self, asset_name: &str) -> Result<u64> {
+        Ok(self.asset_balances().await?.into_iter().find(|(name, _)| name == asset_name).map_or(0, |(_, amount)| amount))
+    }
+
     /// Confirmed plain-EVR outputs the wallet can spend.
     async fn evr_utxos(&self) -> Result<Vec<SpendableOutput>>;
 
@@ -86,6 +96,12 @@ fn evr_to_base_units(v: &Value) -> u64 {
 impl SellerWallet for CoreWallet {
     async fn evr_balance(&self) -> Result<u64> {
         Ok(evr_to_base_units(&self.rpc.call("getbalance", json!([])).await?))
+    }
+
+    async fn asset_balance(&self, asset_name: &str) -> Result<u64> {
+        // Asked for by name, so no listing cap can hide it.
+        let v = self.rpc.call("listmyassets", json!([asset_name, false])).await?;
+        Ok(v.as_object().and_then(|o| o.get(asset_name)).map(evr_to_base_units).unwrap_or(0))
     }
 
     async fn asset_balances(&self) -> Result<Vec<(String, u64)>> {

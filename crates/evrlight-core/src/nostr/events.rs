@@ -131,15 +131,42 @@ pub struct StatusEvent {
     pub created_at: u64,
 }
 
-impl StatusEvent {
-    /// Whether this status means the offer can no longer be taken.
-    pub fn closes_offer(&self) -> bool {
-        matches!(self.status.as_str(), "offer_taken" | "offer_withdrawn")
-    }
+/// What a status note says about the offer it names. The one place that
+/// decides; everything that reads a status goes through [`status_meaning`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusMeaning {
+    /// The seller took the offer down.
+    Withdrawn,
+    /// A buyer has it: taken, paying, or anything newer we do not recognise.
+    Taken,
+    /// The sale went through.
+    Sold,
+    /// Something ended without a sale, and the offer stands as it did.
+    StillOpen,
+}
 
-    /// Whether this status means the sale under this offer went through.
-    pub fn means_sold(&self) -> bool {
-        matches!(self.status.as_str(), "buyer_invoice_settled" | "purchase_delivered")
+/// The meaning of a status value, including ones no version of this
+/// application sends.
+pub fn status_meaning(status: &str) -> StatusMeaning {
+    match status {
+        "offer_withdrawn" => StatusMeaning::Withdrawn,
+        "buyer_invoice_settled" | "purchase_delivered" => StatusMeaning::Sold,
+        // The seller turned a buyer away before anything was committed, or a
+        // buyer never paid. The offer was not taken, or is free again, and
+        // the seller goes on offering it: these must not read as taken, or
+        // one buyer asking for more than the wallet can fill would hide a
+        // perfectly good listing from everybody.
+        "funding_failed" | "buyer_never_paid" => StatusMeaning::StillOpen,
+        // "offer_taken", "buyer_invoice_paid", and anything another
+        // implementation may send: a buyer is in the middle of it.
+        _ => StatusMeaning::Taken,
+    }
+}
+
+impl StatusEvent {
+    /// What this note says about its offer.
+    pub fn meaning(&self) -> StatusMeaning {
+        status_meaning(&self.status)
     }
 }
 
@@ -763,10 +790,20 @@ mod tests {
         let parsed = parse_status(&event, Network::Testnet, NOW).unwrap();
         assert_eq!(parsed.status, "buyer_invoice_paid");
         assert_eq!(parsed.offer_id, offer().offer_id);
-        assert!(!parsed.closes_offer());
+        assert_eq!(parsed.meaning(), StatusMeaning::Taken, "a buyer is part way through");
 
         let taken = signer.sign(status_draft(&offer(), None, StatusNote::OfferTaken, NOW)).await.unwrap();
-        assert!(parse_status(&taken, Network::Testnet, NOW).unwrap().closes_offer());
+        assert_eq!(parse_status(&taken, Network::Testnet, NOW).unwrap().meaning(), StatusMeaning::Taken);
+
+        // A sale that never started leaves the offer where it was. The
+        // seller sends "funding_failed" while going on offering it.
+        assert_eq!(status_meaning("funding_failed"), StatusMeaning::StillOpen);
+        assert_eq!(status_meaning("buyer_never_paid"), StatusMeaning::StillOpen);
+        assert_eq!(status_meaning("offer_withdrawn"), StatusMeaning::Withdrawn);
+        assert_eq!(status_meaning("buyer_invoice_settled"), StatusMeaning::Sold);
+        assert_eq!(status_meaning("purchase_delivered"), StatusMeaning::Sold);
+        // Anything unknown is treated as a buyer having it, not as an opening.
+        assert_eq!(status_meaning("something_new"), StatusMeaning::Taken);
 
         // Missing d tag, or a status value that is not a plain identifier.
         let mut bad = status_draft(&offer(), None, StatusNote::OfferTaken, NOW);

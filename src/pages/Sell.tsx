@@ -432,7 +432,11 @@ function ListingRow({ listing, now, onChanged }: { listing: Listing; now: number
       <div className="row">
         <span className="cell-main">
           {listing.asset_name}
-          {listing.announcement_id ? <span className="cell-sub">Announced in a public note</span> : null}
+          {listing.announcement_id ? (
+            <span className="cell-sub">
+              {listing.announcement_retracted ? "Public note taken down" : "Announced in a public note"}
+            </span>
+          ) : null}
         </span>
         <span>
           <Badge tone={LISTING_STATUS_TONE[listing.status]}>{LISTING_STATUS_LABEL[listing.status]}</Badge>

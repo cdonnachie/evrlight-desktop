@@ -119,7 +119,10 @@ struct Book {
     /// Newest offer per publisher key (the offer kind is replaceable).
     offers: HashMap<String, OfferEvent>,
     /// The newest status note about each offer id: id -> (publisher, status, when).
-    closed: HashMap<String, (String, String, u64)>,
+    /// Statuses by (offer id, the key that signed the note), holding
+    /// (status, when). Keyed by author as well as offer so that a stranger's
+    /// note cannot take the place of the seller's own.
+    closed: HashMap<(String, String), (String, u64)>,
     profiles: HashMap<String, Profile>,
     /// The whole content of each profile above, as its owner published it.
     /// Needed to edit the identity's own profile without dropping fields
@@ -356,16 +359,24 @@ impl Marketplace {
         // settled, never paid) takes the place of "offer_taken", and anyone
         // who connects afterwards is shown only that later note.
         //
-        // Remember it keyed by its author. It only takes effect on an offer
-        // published by that same key, so a third party cannot close someone
-        // else's offer, and a status that arrives before its offer still applies.
-        let newer = book.closed.get(&status.offer_id).is_none_or(|(_, _, at)| *at <= status.created_at);
-        if newer {
-            if book.closed.len() > 10 * MAX_BOOK_ENTRIES {
-                book.closed.clear();
-            }
-            book.closed.insert(status.offer_id, (status.publisher, status.status, status.created_at));
+        // Remembered under its author as well as its offer. Only the note
+        // from the key that published the offer counts (see `describe`), so a
+        // stranger cannot replace the seller's own note with a newer one and
+        // make a sold or withdrawn offer look open again. A status that
+        // arrives before its offer still applies.
+        let key = (status.offer_id, status.publisher);
+        if book.closed.get(&key).is_some_and(|(_, at)| *at > status.created_at) {
+            *book.dropped.entry("superseded status").or_default() += 1;
+            return;
         }
+        if book.closed.len() >= 10 * MAX_BOOK_ENTRIES && !book.closed.contains_key(&key) {
+            // Drop the oldest one rather than all of them: a flood of notes
+            // about offers nobody holds must not push out the ones that count.
+            if let Some(oldest) = book.closed.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone()) {
+                book.closed.remove(&oldest);
+            }
+        }
+        book.closed.insert(key, (status.status, status.created_at));
     }
 
     fn record_suggestion(&self, suggestion: SuggestionEvent) {
@@ -429,17 +440,15 @@ impl Marketplace {
     }
 
     fn describe(&self, book: &Book, offer: &OfferEvent, mine: &[String], now: u64) -> MarketOffer {
-        let closed = book.closed.get(&offer.offer.offer_id).filter(|(publisher, _, _)| *publisher == offer.publisher);
-        let from_status = closed.and_then(|(_, status, at)| match status.as_str() {
-            "offer_withdrawn" => Some(Availability::Withdrawn),
-            "offer_taken" => Some(Availability::Taken),
-            "buyer_invoice_settled" | "purchase_delivered" => Some(Availability::Sold),
-            // Any other note about this offer (paid, never paid, funding
-            // failed, something newer) means a buyer took it. A seller who
-            // has put the very same offer up again since then has an offer
-            // event newer than the note, and that wins.
-            _ if *at >= offer.created_at => Some(Availability::Taken),
-            _ => None,
+        // Only what the offer's own publisher said about it.
+        let closed = book.closed.get(&(offer.offer.offer_id.clone(), offer.publisher.clone()));
+        let from_status = closed.and_then(|(status, at)| match events::status_meaning(status) {
+            events::StatusMeaning::Withdrawn => Some(Availability::Withdrawn),
+            events::StatusMeaning::Sold => Some(Availability::Sold),
+            // A seller who has put the very same offer up again since the
+            // note has an offer event newer than it, and that wins.
+            events::StatusMeaning::Taken if *at >= offer.created_at => Some(Availability::Taken),
+            events::StatusMeaning::Taken | events::StatusMeaning::StillOpen => None,
         });
         let availability = match from_status {
             Some(availability) => availability,
@@ -756,19 +765,25 @@ impl SellerTransport for Marketplace {
             events::buy_link(listing.network, &listing.asset_name, &listing.seller_pubkey).as_deref(),
         );
         let event = identity.sign(draft).await?;
-        if self.pool.publish(&event).await?.accepted.is_empty() {
-            return Err(Error::transient("no relay accepted the announcement"));
-        }
+        self.pool.publish(&event).await?;
         Ok(Some(event.id.to_hex()))
     }
 
-    async fn retract_announcement(&self, _listing: &Listing, announcement_id: &str) -> Result<()> {
+    async fn retract_announcement(&self, listing: &Listing, announcement_id: &str) -> Result<()> {
         let identity = self.identity.read().unwrap().clone().ok_or_else(|| Error::config("no Nostr identity is set up"))?;
-        let deletion = identity.sign(events::deletion_draft(announcement_id, events::KIND_NOTE, self.now())).await?;
-        // Not delivered is not done: the caller tries again later.
-        if self.pool.publish(&deletion).await?.accepted.is_empty() {
-            return Err(Error::transient("no relay accepted the deletion request"));
+        // A relay accepts a deletion request from anybody but acts on it only
+        // for the key that signed the note. Signing with a different identity
+        // would be published, accepted, and do nothing at all, so refuse it
+        // here instead of recording a retraction that never happened.
+        if identity.public_key() != listing.seller_pubkey {
+            return Err(Error::config(
+                "the public note was signed by a different Nostr identity from the one set up now, so it cannot be taken down",
+            ));
         }
+        let deletion = identity.sign(events::deletion_draft(announcement_id, events::KIND_NOTE, self.now())).await?;
+        // Not delivered is not done: the caller tries again later. `publish`
+        // is an error of its own when no relay took it.
+        self.pool.publish(&deletion).await?;
         Ok(())
     }
 }
@@ -1230,10 +1245,18 @@ mod tests {
         assert_eq!(withdrawn.status, ListingStatus::Cancelled);
         assert!(!withdrawn.announcement_retracted, "nothing received it");
         n.seller_engine.tick().await;
-        assert!(!n.seller.store.require::<Listing>(&listing.id).unwrap().announcement_retracted);
+        let waiting = n.seller.store.require::<Listing>(&listing.id).unwrap();
+        assert!(!waiting.announcement_retracted);
+        // Having failed, it waits instead of asking the relays again every
+        // few seconds for as long as the application runs.
+        let due = waiting.announcement_retract_next.expect("an attempt is due later, not now");
+        assert!(due > n.clock.now());
         n.relays[0].restart().await;
         n.relays[1].restart().await;
         n.until("reconnection", || n.seller.pool.connected_count() == 2).await;
+        n.seller_engine.tick().await;
+        assert!(!n.seller.store.require::<Listing>(&listing.id).unwrap().announcement_retracted, "still waiting");
+        n.clock.set(due);
         n.seller_engine.tick().await;
         assert!(n.seller.store.require::<Listing>(&listing.id).unwrap().announcement_retracted);
         let found = deletions(&n);
@@ -1246,6 +1269,85 @@ mod tests {
         n.seller_engine.tick().await;
         assert_eq!(deletions(&n).len(), 1);
         assert!(n.seller.store.history(&listing.id).unwrap().iter().any(|h| h.message.contains("delete the public note")));
+    }
+
+    #[tokio::test]
+    async fn a_stranger_cannot_undo_what_the_seller_said_about_their_own_offer() {
+        let n = Net::new(1).await;
+        let listing = n.list().await;
+        let key = listing.nostr_pubkey.clone();
+        n.buyer_sees(&listing).await;
+        let offer = listing.current_offer(&Seed::from_hex(&hex::encode([0x11; 32])).unwrap()).unwrap();
+
+        // The seller sells out and says so.
+        let seller_note = n
+            .seller
+            .market
+            .listing_signer(&listing)
+            .sign(events::status_draft(&offer, None, StatusNote::BuyerInvoiceSettled, n.clock.now()))
+            .await
+            .unwrap();
+        n.buyer.market.handle_event(&seller_note).await;
+        assert_eq!(n.buyer.market.offer_by_publisher(&key).unwrap().availability, Availability::Sold);
+
+        // A stranger publishes a newer note naming the same offer. Relays
+        // keep it (it is that stranger's own replaceable event), but it says
+        // nothing about somebody else's offer.
+        let troll = LocalSigner::generate();
+        let forged = troll
+            .sign(events::status_draft(&offer, None, StatusNote::BuyerNeverPaid, n.clock.now() + 60))
+            .await
+            .unwrap();
+        n.buyer.market.handle_event(&forged).await;
+        assert_eq!(
+            n.buyer.market.offer_by_publisher(&key).unwrap().availability,
+            Availability::Sold,
+            "a stranger's note must not bring a sold offer back"
+        );
+
+        // And the seller's own earlier notes still arrive in any order.
+        let withdrawn = n
+            .seller
+            .market
+            .listing_signer(&listing)
+            .sign(events::status_draft(&offer, None, StatusNote::OfferWithdrawn, n.clock.now() + 120))
+            .await
+            .unwrap();
+        n.buyer.market.handle_event(&withdrawn).await;
+        assert_eq!(n.buyer.market.offer_by_publisher(&key).unwrap().availability, Availability::Withdrawn);
+    }
+
+    #[tokio::test]
+    async fn a_note_is_not_reported_as_taken_down_by_an_identity_that_cannot_delete_it() {
+        let n = Net::new(1).await;
+        let listing = n
+            .seller_engine
+            .create_listing(NewListing { announce: true, valid_for_secs: Some(3600), ..n.new_listing() })
+            .await
+            .unwrap();
+        assert!(listing.announcement_id.is_some(), "announced");
+
+        // The seller sets up a different Nostr identity, then ends the
+        // listing. A deletion request signed by the new key would be accepted
+        // by relays and do nothing, because the note is the old key's.
+        let other = Arc::new(LocalSigner::generate());
+        let other_key = other.public_key();
+        n.seller.market.set_identity(Some(other));
+        n.seller_engine.cancel_listing(&listing.id).await.unwrap();
+        let after = n.seller.store.require::<Listing>(&listing.id).unwrap();
+        assert!(!after.announcement_retracted, "nothing was deleted, so nothing is recorded as deleted");
+        let due = after.announcement_retract_next.expect("tried again later, in case the old identity comes back");
+        assert!(due > n.clock.now());
+
+        // Nor does it keep asking in the meantime.
+        n.seller_engine.tick().await;
+        assert!(!n.seller.store.require::<Listing>(&listing.id).unwrap().announcement_retracted);
+        // (Withdrawing also asks for the offer event itself to be deleted,
+        // signed by the listing key. What must not appear is a deletion from
+        // the new identity, which relays would accept and act on for nothing.)
+        let deletions: Vec<_> =
+            n.relays[0].stored().into_iter().filter(|e| e["kind"] == 5 && e["pubkey"] == other_key.as_str()).collect();
+        assert!(deletions.is_empty(), "nothing was published under the identity that cannot delete that note");
     }
 
     #[tokio::test]
@@ -1268,12 +1370,14 @@ mod tests {
         };
         assert_eq!(seen_with(StatusNote::BuyerInvoiceSettled, T0 + 60).await, Availability::Sold);
         assert_eq!(seen_with(StatusNote::BuyerInvoicePaid, T0 + 30).await, Availability::Taken);
-        assert_eq!(seen_with(StatusNote::FundingFailed, T0 + 30).await, Availability::Taken);
-        assert_eq!(seen_with(StatusNote::BuyerNeverPaid, T0 + 30).await, Availability::Taken);
         assert_eq!(seen_with(StatusNote::OfferTaken, T0).await, Availability::Taken);
         assert_eq!(seen_with(StatusNote::OfferWithdrawn, T0 + 5).await, Availability::Withdrawn);
-        // A seller that puts the same offer up again after a buyer walked away
-        // (as other EvrLight software may) is open again: the offer is the newer event.
+        // Nothing was sold and nothing is being sold: the seller turned a
+        // buyer away, or a buyer never paid, and goes on offering it. Reading
+        // these as "taken" would let one buyer asking for more than the
+        // wallet can fill hide a perfectly good listing from everybody.
+        assert_eq!(seen_with(StatusNote::FundingFailed, T0 + 30).await, Availability::Open);
+        assert_eq!(seen_with(StatusNote::BuyerNeverPaid, T0 + 30).await, Availability::Open);
         assert_eq!(seen_with(StatusNote::BuyerNeverPaid, T0 - 30).await, Availability::Open);
         // But "sold" and "withdrawn" are not undone by timing.
         assert_eq!(seen_with(StatusNote::BuyerInvoiceSettled, T0 - 30).await, Availability::Sold);

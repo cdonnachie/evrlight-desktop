@@ -1151,6 +1151,49 @@ async fn withdrawing_a_listing_does_not_abandon_a_sale_in_progress() {
     assert_eq!(w.ln.state_of(&swap.htlc.payment_hash), Some(InvoiceState::Settled));
 }
 
+/// Two listings for one asset: while the second is selling what the first
+/// would need, the first must wait rather than end for good. Ending is
+/// irreversible, and that sale can still fall through and hand the asset back.
+#[tokio::test]
+async fn a_listing_waits_while_another_sells_the_same_asset() {
+    let w = World::new();
+    let mut new = World::new_listing();
+    new.min_quantity = 60.0;
+    new.max_quantity = 60.0;
+    new.sats_per_unit = 10.0;
+    let big = w.seller.create_listing(new).await.unwrap();
+
+    // A sale of 60 out of the 100 the wallet holds, taken to the last step.
+    let swap = w.buy(&big, 60.0).await;
+    w.pump().await;
+    assert!(w.ln.pay_in_full(&swap.htlc.payment_hash));
+    w.seller.tick().await;
+    w.chain.mine(1);
+    w.buyer.tick().await;
+    w.buyer.tick().await;
+
+    // Before that sale is wrapped up, a second listing starts selling the
+    // other 40.
+    let mut second = World::new_listing();
+    second.min_quantity = 40.0;
+    second.max_quantity = 40.0;
+    second.sats_per_unit = 10.0;
+    let small = w.seller.create_listing(second).await.unwrap();
+    w.buy(&small, 40.0).await;
+    w.pump().await;
+    assert_eq!(w.listing(&big.id).status, ListingStatus::Active, "the first sale has not been wrapped up yet");
+
+    // The first listing cannot fill another order of 60, and what is left is
+    // spoken for. That is not the same as being gone.
+    w.seller.tick().await;
+    w.chain.mine(1);
+    w.seller.tick().await;
+    let after = w.listing(&big.id);
+    assert_eq!(after.status, ListingStatus::Active, "waiting, not finished");
+    assert!(after.note.as_deref().is_some_and(|note| note.contains("Waiting for")), "{:?}", after.note);
+    assert_eq!(w.listing(&small.id).status, ListingStatus::Active);
+}
+
 #[tokio::test]
 async fn listing_ends_as_sold_out_instead_of_offering_what_it_cannot_deliver() {
     let w = World::new();
