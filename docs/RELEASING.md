@@ -50,20 +50,32 @@ there.
    GitHub: a release made there first is published at once, without the
    notes template or the pre-release mark, and the workflow will not
    replace it.
-3. On the release computer, on that same commit, with the signing key
-   available (a cloud or token certificate usually needs its own application
-   signed in first):
+3. On the release computer, on that same commit, with `npm run tauri dev`
+   stopped and the signing key available (a cloud or token certificate
+   usually needs its own application signed in first):
 
    ```
    tools\release.ps1 -Upload
    ```
 
    The script refuses to build from uncommitted changes or an untagged
-   commit, runs the tests, builds, signs, then **checks every signature
-   itself** and stops if the program or an installer is not validly signed.
-   It writes `SHA256SUMS.txt` and attaches the installers and that file to
-   the draft. If Actions has not created the draft yet, the script creates
-   it.
+   commit, and refuses to start while the development server is running
+   (it reinstalls `node_modules`, which that server has open). It runs the
+   tests, builds, signs, then **checks the signatures itself**: each
+   installer, and, where 7-Zip is installed, the program packed inside each
+   one. It stops if any is not validly signed. It writes `SHA256SUMS.txt`
+   and attaches the installers and that file to the draft. If Actions has
+   not created the draft yet, the script creates it.
+
+   If the build finished but the upload did not happen,
+   `tools\release.ps1 -SkipBuild -Upload` checks and attaches what is
+   already in `target\release\bundle` without building again.
+
+   Two things that look wrong and are not. The loose
+   `target\release\evrlight-desktop.exe` is always unsigned afterwards:
+   Tauri signs a copy for each installer and then puts the original back.
+   And GitHub serves attached files with spaces turned into dots
+   (`EvrLight.Desktop_…`), which is why the checksum file uses those names.
 4. On GitHub, open the draft. Replace the placeholder in the notes with what
    changed. Download the installer from the draft and install it once on a
    machine that has never had the application (see the checklist below).
@@ -82,7 +94,7 @@ build folder.
 
 - [ ] File properties → Digital Signatures shows the expected signer and a
       timestamp.
-- [ ] `EvrLight Desktop_<version>_x64-setup.exe` installs without
+- [ ] `EvrLight.Desktop_<version>_x64-setup.exe` installs without
       administrator rights and the application starts from the Start menu.
 - [ ] The Dashboard shows the Evrmore node as working and a relay connected
       (a fresh copy needs no configuration to browse listings).
@@ -100,11 +112,22 @@ build folder.
   from Settings; `tools\release.ps1` in `-Unsigned` mode under Windows
   PowerShell 5.1, including its signature report and checksum file.
 - **Run on GitHub:** the test workflow on a push, and the tag workflow on a
-  version tag: its version check and both test suites passed, and it left an
-  existing release for that tag alone, as designed.
-- **Not tried:** running either installer; a signed build (the signing step
-  has never been run for this project); the upload step; the tag workflow
-  creating the draft itself.
+  version tag, which both left an existing release alone and, on a later
+  run, created the draft pre-release itself.
+- **A signed build, once (0.1.0):** both installers, the uninstaller, the
+  installer's helper libraries and the program inside each installer carry
+  a valid, timestamped signature. The files were attached to the draft,
+  downloaded again and matched their checksums.
+- **What went wrong on that first run**, and is fixed in the script:
+  it started while the development server was running, and `npm ci` gutted
+  `node_modules` before failing; and after a good build it refused to
+  upload because it checked the loose program file, which is never signed.
+  The upload was then done by hand. The corrected script has been run in
+  its check-only form against that signed build, and its refusal to start
+  was checked with the port occupied.
+- **Not tried:** running either installer; the corrected script building,
+  signing and uploading in one go; installing a newer version over an
+  older one.
 
 ## Other platforms
 

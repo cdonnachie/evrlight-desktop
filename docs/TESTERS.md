@@ -11,7 +11,7 @@ Thank you for trying this. A few things first:
 
 ## Installing
 
-Download `EvrLight Desktop_…_x64-setup.exe` from the release page and run it.
+Download `EvrLight.Desktop_…_x64-setup.exe` from the release page and run it.
 It installs for your user account and needs no administrator rights.
 
 - If the release notes say the build is **signed**, the file's properties
@@ -21,7 +21,7 @@ It installs for your user account and needs no administrator rights.
 - If the notes say it is **unsigned**, Windows will warn that the publisher
   is unknown ("More info", then "Run anyway").
 - Either way you can compare the file against `SHA256SUMS.txt`:
-  `Get-FileHash "EvrLight Desktop_…_x64-setup.exe"` in PowerShell.
+  `Get-FileHash EvrLight.Desktop_…_x64-setup.exe` in PowerShell.
 
 The application needs Microsoft's WebView2, which Windows 11 and current
 Windows 10 already have; the installer fetches it if not.

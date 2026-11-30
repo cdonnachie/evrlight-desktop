@@ -434,7 +434,30 @@ Both GitHub workflows have since run on the pushed repository. The test
 workflow passed on a clean Windows runner. The tag workflow ran for
 `v0.1.0`: its tag-and-version check and both test suites passed, and its
 last step found a release already made by hand for that tag and left it
-alone. It has not yet been seen to create the draft pre-release itself.
+alone. After that release and tag were removed and the tag made again with
+git, the workflow created the draft pre-release itself, with the notes
+template.
+
+**The first signed build (0.1.0), by the project owner.** Two faults in
+`tools\release.ps1` showed up and are corrected:
+
+- It ran `npm ci` while the development server was running. The install
+  failed part way and left `node_modules` nearly empty. The script now
+  refuses to start while the development port is in use (checked by
+  occupying the port: it stopped before building anything).
+- After a build in which every signing step succeeded, it stopped before
+  uploading because the loose `target\release\evrlight-desktop.exe` was
+  unsigned. That file always is: Tauri signs a copy for each installer and
+  restores the original. The script now checks the installers and, with
+  7-Zip, the program inside each.
+
+What was then checked on that build, by unpacking both installers: the two
+installers, the uninstaller, the five installer helper libraries and the
+program inside each installer all carry a valid, timestamped signature from
+the same certificate. The installers and a checksum file were attached to
+the draft by hand, downloaded again, and matched. The corrected script was
+run in its check-only form (`-SkipBuild`) against the same files and
+reported all four signatures valid. Neither installer has been run.
 
 ## Announcing a listing in an ordinary note
 

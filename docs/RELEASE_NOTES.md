@@ -8,8 +8,8 @@ _(to be written before publishing)_
 
 Windows 10 or 11, 64-bit:
 
-- **`EvrLight Desktop_…_x64-setup.exe`** — the one to use. Installs for your user account; no administrator rights needed.
-- `EvrLight Desktop_…_x64_en-US.msi` — the same application as an MSI, for installing for all users.
+- **`EvrLight.Desktop_…_x64-setup.exe`** — the one to use. Installs for your user account; no administrator rights needed.
+- `EvrLight.Desktop_…_x64_en-US.msi` — the same application as an MSI, for installing for all users.
 - `SHA256SUMS.txt` — checksums of both files.
 
 There is no macOS or Linux build yet.
