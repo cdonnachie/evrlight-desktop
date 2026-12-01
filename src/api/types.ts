@@ -380,6 +380,12 @@ export interface ServiceCheck {
   ok: boolean;
   /** Plain-language problem, if any. */
   error: string | null;
+  /**
+   * Not working yet, but nothing is wrong and nobody has to do anything: it
+   * is catching up or still starting. `error` then says what it is waiting
+   * for, and is shown as waiting rather than as a fault.
+   */
+  waiting?: boolean;
 }
 
 export interface AppStatus {

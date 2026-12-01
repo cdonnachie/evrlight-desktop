@@ -7,6 +7,7 @@ import {
   buyerProgress,
   buyerStatus,
   canStartOffer,
+  health,
   invoiceLapsed,
   isBuyerFinished,
   isSellerFinished,
@@ -16,6 +17,33 @@ import {
 } from "./labels";
 import { hexToNpub } from "./npub";
 import { NO_FILTERS, filterOffers, sellerName, sortOffers } from "./offers";
+
+describe("how a service reads on the dashboard", () => {
+  const working = { configured: true, ok: true };
+
+  it("tells working, waiting and broken apart", () => {
+    expect(health(working)).toEqual({ label: "Working", tone: "ok", fix: false });
+    // A node catching up is not a problem and there is nothing to go and fix.
+    expect(health({ configured: true, ok: false, waiting: true })).toEqual({
+      label: "Catching up",
+      tone: "progress",
+      fix: false,
+    });
+    expect(health({ configured: true, ok: false })).toEqual({ label: "Problem", tone: "danger", fix: true });
+    expect(health({ configured: true, ok: false, waiting: false })).toEqual({ label: "Problem", tone: "danger", fix: true });
+  });
+
+  it("does not call something that was never set up a problem", () => {
+    expect(health({ configured: false, ok: false })).toEqual({ label: "Not set up", tone: "warn", fix: true });
+    expect(health({ configured: false, ok: false }, "Only needed to sell")).toEqual({
+      label: "Only needed to sell",
+      tone: "neutral",
+      fix: true,
+    });
+    // Working wins over everything, whatever else is set.
+    expect(health({ ...working, waiting: true }).label).toBe("Working");
+  });
+});
 
 describe("hexToNpub", () => {
   it("matches the NIP-19 example", () => {

@@ -248,6 +248,10 @@ pub struct LightningStatus {
     best_header_timestamp: Option<u64>,
     /// What the node could receive and pay. `None` when it could not be read.
     capacity: Option<evrlight_core::ln::Capacity>,
+    /// Not working yet, but nothing is wrong and nobody has to do anything:
+    /// it is catching up with Bitcoin, or still starting. Kept apart from
+    /// `error` so that waiting does not read as a fault.
+    waiting: bool,
 }
 
 /// Everything the Settings page shows about the built-in Lightning node.
@@ -517,6 +521,8 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
     let lightning = match lightning_result {
         Some((Ok(info), capacity)) => {
             let right_network = rt.settings.network.lnd_network_names().contains(&info.network.as_str());
+            // Being on the wrong network is a fault; being behind is not.
+            let waiting = right_network && !info.synced_to_chain;
             let error = if !right_network {
                 Some(format!(
                     "This Lightning node is on \u{201c}{}\u{201d}, but the application is set to {}. It will not be used.",
@@ -542,13 +548,18 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
                 block_height: Some(info.block_height),
                 best_header_timestamp: Some(info.best_header_timestamp).filter(|t| *t > 0),
                 capacity,
+                waiting,
             }
         }
         Some((Err(e), _)) => {
+            // Its supervisor knows more than a failed request does.
+            let supervisor = managed.then(|| state.managed.last_error()).flatten();
+            // A built-in node that is merely starting is not a fault; one its
+            // supervisor has something to say about is.
+            let waiting = managed && supervisor.is_none();
             let error = if managed {
                 blockers.push("The built-in Lightning node is not ready yet.".to_string());
-                // Its supervisor knows more than a failed request does.
-                state.managed.last_error().map(|e| sentence(&e)).unwrap_or_else(|| "The built-in Lightning node is starting.".to_string())
+                supervisor.map(|e| sentence(&e)).unwrap_or_else(|| "The built-in Lightning node is starting.".to_string())
             } else {
                 blockers.push("The Lightning node is not answering.".to_string());
                 e
@@ -564,6 +575,7 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
                 block_height: None,
                 best_header_timestamp: None,
                 capacity: None,
+                waiting,
             }
         }
         None => {
@@ -585,6 +597,8 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
                 block_height: None,
                 best_header_timestamp: None,
                 capacity: None,
+                // Not set up at all is not waiting for anything.
+                waiting: false,
             }
         }
     };

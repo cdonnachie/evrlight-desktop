@@ -2,22 +2,8 @@ import type { ReactNode } from "react";
 import type { AppStatus, BuyerSwap, SellerSwap, ServiceCheck } from "../api/types";
 import { Badge, Callout, Copyable, ErrorNote, Loading, PageHeader, Panel } from "../components/ui";
 import { formatBaseUnits, formatDateTime, formatInteger, formatQuantity, formatSats } from "../lib/format";
-import { RELAY_STATE_LABEL, RELAY_STATE_TONE, backupSummary, type Tone } from "../lib/labels";
+import { RELAY_STATE_LABEL, RELAY_STATE_TONE, backupSummary, health, type Health } from "../lib/labels";
 import { useAction, useApp, useBackend, useLoad } from "../state/services";
-
-interface Health {
-  label: string;
-  tone: Tone;
-  /** Whether to offer the way to Settings. */
-  fix: boolean;
-}
-
-function health(check: ServiceCheck, optionalLabel?: string): Health {
-  if (!check.configured) {
-    return optionalLabel ? { label: optionalLabel, tone: "neutral", fix: true } : { label: "Not set up", tone: "warn", fix: true };
-  }
-  return check.ok ? { label: "Working", tone: "ok", fix: false } : { label: "Problem", tone: "danger", fix: true };
-}
 
 function yesNo(value: boolean | null, yes: string, no: string): string {
   return value === null ? "unknown" : value ? yes : no;
@@ -57,7 +43,9 @@ function ServiceRow({
 }
 
 function Problem({ check }: { check: ServiceCheck }) {
-  return check.error ? <p className="inline-error">{check.error}</p> : null;
+  if (!check.error) return null;
+  // Waiting is not a fault, and should not be read in the colour of one.
+  return <p className={check.waiting ? "inline-waiting" : "inline-error"}>{check.error}</p>;
 }
 
 function Services({ status }: { status: AppStatus }) {

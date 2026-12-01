@@ -730,7 +730,7 @@ function relays(): RelayStatus[] {
       lightning: !selling
         ? { configured: false, managed, ok: false, error: null, alias: null, network: null, synced: null, block_height: null, best_header_timestamp: null, capacity: null }
         : trouble
-          ? { configured: true, managed, ok: false, error: "The Lightning node is still catching up with the Bitcoin network.", alias: "demo-lnd", network: "testnet", synced: false, block_height: 4_511_208, best_header_timestamp: now() - 9 * 86400, capacity: demoCapacity() }
+          ? { configured: true, managed, ok: false, error: "The Lightning node is still catching up with the Bitcoin network.", alias: "demo-lnd", network: "testnet", synced: false, block_height: 4_511_208, best_header_timestamp: now() - 9 * 86400, capacity: demoCapacity(), waiting: true }
           : { configured: true, managed, ok: true, error: null, alias: "demo-lnd", network: "testnet", synced: true, block_height: 4_512_377, best_header_timestamp: now() - 400, capacity: null },
       relays: relays(),
       identity: state.identity,

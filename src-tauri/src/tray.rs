@@ -40,6 +40,9 @@ const STATUS: &str = "evrlight-status";
 /// back, so a failure here is reported and the window stays in charge.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, STATUS, "Starting\u{2026}", false, None::<&str>)?;
+    // Kept so the watcher can rewrite it: a tray's menu is not the
+    // application's menu, so there is no asking for it back by id later.
+    app.manage(TrayStatusItem(status.clone()));
     let menu = Menu::with_items(
         app,
         &[
@@ -75,6 +78,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     tray.build(app)?;
     Ok(())
 }
+
+/// The tray's first menu item, held so its text can be kept current.
+struct TrayStatusItem(MenuItem<tauri::Wry>);
 
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -120,31 +126,36 @@ pub async fn watch(app: AppHandle) {
     let mut told: HashSet<(String, String)> = HashSet::new();
     let mut first = true;
     loop {
-        if let Some(watch) = app.state::<AppState>().watch().await {
-            awake.hold(watch.in_flight > 0);
-            set_summary(&app, &watch);
-            for item in &watch.attention {
-                if told.insert(item.clone()) && !first {
-                    notify(&app, "A swap needs you", &item.1);
+        match app.state::<AppState>().watch().await {
+            Some(watch) => {
+                awake.hold(watch.in_flight > 0);
+                set_text(&app, &summary(&watch));
+                for item in &watch.attention {
+                    if told.insert(item.clone()) && !first {
+                        notify(&app, "A swap needs you", &item.1);
+                    }
                 }
+                // Anything no longer flagged can be flagged again later.
+                told.retain(|item| watch.attention.contains(item));
+                first = false;
             }
-            // Anything no longer flagged can be flagged again later.
-            told.retain(|item| watch.attention.contains(item));
-            first = false;
+            // The swaps cannot be read: the application is still starting, or
+            // its settings do not add up. Saying so beats leaving the tray
+            // claiming something that is no longer true.
+            None => set_text(&app, if first { "Starting\u{2026}" } else { "Not ready \u{2014} open the window" }),
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
 
-fn set_summary(app: &AppHandle, watch: &Watch) {
-    let text = summary(watch);
+fn set_text(app: &AppHandle, text: &str) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_tooltip(Some(format!("EvrLight Desktop \u{2014} {text}")));
     }
     // The first menu item says the same thing, for the many systems where a
     // tray tooltip is awkward to see.
-    if let Some(item) = app.menu().and_then(|menu| menu.get(STATUS)).and_then(|item| item.as_menuitem().cloned()) {
-        let _ = item.set_text(&text);
+    if let Some(item) = app.try_state::<TrayStatusItem>() {
+        let _ = item.0.set_text(&text);
     }
 }
 

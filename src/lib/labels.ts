@@ -14,6 +14,36 @@ import type {
 
 export type Tone = "neutral" | "progress" | "ok" | "warn" | "danger";
 
+/** How one service row on the dashboard reads. */
+export interface Health {
+  label: string;
+  tone: Tone;
+  /** Whether to offer the way to Settings. */
+  fix: boolean;
+}
+
+/**
+ * A service is working, waiting, or in trouble, and the three must not look
+ * alike. Waiting is a node catching up with its chain or still starting:
+ * there is nothing to fix and nobody to call, so it is not shown as a
+ * problem, and no route to Settings is offered for it.
+ */
+export function health(
+  check: { configured: boolean; ok: boolean; waiting?: boolean },
+  optionalLabel?: string,
+): Health {
+  if (!check.configured) {
+    return optionalLabel ? { label: optionalLabel, tone: "neutral", fix: true } : { label: "Not set up", tone: "warn", fix: true };
+  }
+  if (check.ok) {
+    return { label: "Working", tone: "ok", fix: false };
+  }
+  if (check.waiting) {
+    return { label: "Catching up", tone: "progress", fix: false };
+  }
+  return { label: "Problem", tone: "danger", fix: true };
+}
+
 export const BUYER_STATE_LABEL: Record<BuyerState, string> = {
   contacting_seller: "Contacting seller",
   waiting_for_payment: "Waiting for payment",

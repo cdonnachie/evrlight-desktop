@@ -921,6 +921,12 @@ h1:focus {
   font-weight: 550;
 }
 
+/* Not working yet, but nothing to fix: a node catching up or starting. */
+.inline-waiting {
+  color: var(--progress);
+  font-weight: 550;
+}
+
 .retrying {
   color: var(--ink-3);
   font-size: 13px;
