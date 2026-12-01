@@ -284,14 +284,77 @@ export interface NewListing {
   announce?: boolean;
 }
 
+/**
+ * What a Lightning node could receive and pay, after channel reserves and the
+ * fees the channel opener has to hold back. Null wherever it could not be
+ * read: the macaroon this app recommends cannot read channels.
+ */
+export interface Capacity {
+  /** Added up over every usable channel. Needs a payer that splits payments. */
+  receivable_sats: number;
+  /** The most one payment can bring in, which is one channel's worth. */
+  largest_single_sats: number;
+  /** What the node could pay out, and so turn back into room to receive. */
+  sendable_sats: number;
+  /** How much of the inbound is only reachable through an invoice's route hints. */
+  unannounced_sats: number;
+  channels: number;
+}
+
 export interface ListingPreflight {
   asset_balance: number;
   evr_balance: number;
   max_price_sats: number;
   min_price_sats: number;
-  receivable_sats: number | null;
+  capacity: Capacity | null;
+  /** The most this listing could actually bring in right now. */
+  sellable_sats: number;
   estimated_deposit_fee: number;
   warnings: string[];
+}
+
+/** What holds a listing's next sale back. */
+export type SellingLimit = "listing" | "inventory" | "lightning" | "nothing" | "unknown";
+
+export interface ListingCapacity {
+  listing_id: string;
+  asset_name: string;
+  /** Units of the asset the wallet holds. */
+  inventory: number;
+  /** What the largest sale this listing allows would be worth. */
+  listing_max_sats: number;
+  /** What the wallet could deliver, priced at this listing's terms. */
+  deliverable_sats: number;
+  /** What could be sold now: the above, limited by what one payment can carry. */
+  sellable_sats: number;
+  limit: SellingLimit;
+}
+
+/**
+ * Not a total. Each sale is one Lightning payment, so capacity limits every
+ * listing separately rather than being shared out between them.
+ */
+export interface SellingCapacity {
+  capacity: Capacity | null;
+  listings: ListingCapacity[];
+  /** The largest single sale any live listing could complete now. */
+  sellable_sats: number;
+}
+
+/** What paying an invoice out of the built-in node would involve. */
+export interface Payout {
+  /** False with the seller's own node: this app holds no credential that can spend. */
+  available: boolean;
+  can_pay: boolean;
+  reason: string | null;
+  amount_sats: number;
+  /** The most that would go on routing fees, on top of the amount. */
+  fee_limit_sats: number;
+  can_send_sats: number | null;
+  payee_pubkey: string | null;
+  description: string | null;
+  expires_at: number | null;
+  route: RouteCheck | null;
 }
 
 export type RelayState = "connecting" | "connected" | "disconnected";
@@ -333,8 +396,8 @@ export interface AppStatus {
     block_height: number | null;
     /** Unix time of the newest Bitcoin block the node has. Shows progress while it catches up. */
     best_header_timestamp: number | null;
-    /** Null when the macaroon cannot read it (the recommended macaroon cannot). */
-    receivable_sats: number | null;
+    /** Null when the macaroon cannot read the node's channels. */
+    capacity: Capacity | null;
   };
   relays: RelayStatus[];
   identity: Identity | null;

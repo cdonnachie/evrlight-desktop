@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-selling-capacity"
+description = "Enables the selling_capacity command without any pre-configured scope."
+commands.allow = ["selling_capacity"]
+
+[[permission]]
+identifier = "deny-selling-capacity"
+description = "Denies the selling_capacity command without any pre-configured scope."
+commands.deny = ["selling_capacity"]

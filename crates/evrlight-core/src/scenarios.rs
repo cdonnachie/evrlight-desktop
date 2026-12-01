@@ -18,7 +18,9 @@ use crate::ln::InvoiceState;
 use crate::mock::{Envelope, MockChain, MockLightning, MockTransport, MockWallet};
 use crate::network::Network;
 use crate::protocol::messages::Reply;
-use crate::seller::{Listing, ListingStatus, NewListing, SellerConfig, SellerEngine, SellerState, SellerSwap, StatusNote};
+use crate::seller::{
+    Listing, ListingStatus, NewListing, SellerConfig, SellerEngine, SellerState, SellerSwap, SellingLimit, StatusNote,
+};
 use crate::store::Store;
 
 const NET: Network = Network::Testnet;
@@ -555,6 +557,53 @@ async fn unclaimed_deposit_is_refunded_and_only_then_is_the_invoice_cancelled() 
     assert_eq!(w.ln.settle_calls(), 0);
 }
 
+/// The seller signs a refund when the deposit is made, goes away for good,
+/// and something that holds no keys at all brings the asset back.
+#[tokio::test]
+async fn a_refund_signed_in_advance_works_without_the_seller() {
+    let w = World::new();
+    let (_, swap) = w.to_deposit(4.0).await;
+    w.chain.mine(1);
+    assert_eq!(w.chain.asset_balance(&w.wallet.address(), "TICKET"), 96 * COIN);
+
+    // Signed as soon as there is a deposit, which is well before it is valid.
+    let standby = w.seller.standby_refund(&w.seller_swap()).await.unwrap();
+    assert_eq!(standby.asset_amount, 4 * COIN);
+    assert_eq!(standby.valid_from_height, swap.htlc.timelock);
+    assert_eq!(standby.broadcast_from_height, swap.htlc.timelock + 10);
+    let tx = tx::tx_from_hex(&standby.tx_hex).unwrap();
+    assert_eq!(tx.compute_txid().to_string(), standby.txid);
+
+    // Too early: the chain refuses it, so a copy in anyone's hands is inert.
+    assert!(w.chain.broadcast(&tx).await.is_err(), "not valid until the timelock");
+
+    // The seller never comes back. Nothing with a key is involved from here.
+    w.chain.mine_empty(standby.broadcast_from_height - w.chain.height());
+    w.chain.broadcast(&tx).await.unwrap();
+    w.chain.mine(1);
+    assert_eq!(w.chain.asset_balance(&w.wallet.address(), "TICKET"), 100 * COIN, "the asset is back");
+
+    // And sending it again takes nothing further: it spends one output once.
+    let _ = w.chain.broadcast(&tx).await;
+    w.chain.mine(1);
+    assert_eq!(w.chain.asset_balance(&w.wallet.address(), "TICKET"), 100 * COIN);
+}
+
+/// A sale with no deposit has nothing to reclaim, and saying so is better
+/// than handing out a transaction that spends nothing.
+#[tokio::test]
+async fn there_is_no_refund_to_sign_before_there_is_a_deposit() {
+    let w = World::new();
+    let listing = w.list().await;
+    let swap = w.buy(&listing, 2.0).await;
+    w.pump().await;
+    let sale = w.seller_swap();
+    assert!(sale.funding.is_none(), "the buyer has not paid yet");
+    let err = w.seller.standby_refund(&sale).await.unwrap_err().to_string();
+    assert!(err.contains("no deposit"), "{err}");
+    let _ = swap;
+}
+
 #[tokio::test]
 async fn a_refund_cannot_be_broadcast_before_the_timelock() {
     let w = World::new();
@@ -1052,6 +1101,52 @@ async fn buyer_is_told_plainly_if_the_seller_refund_wins_after_a_claim() {
 
 // ------------------------------------------------------------ listings ---
 
+/// The figure a seller needs before anything else: what could actually be
+/// sold today. Three things can hold it back, and the smallest one wins.
+#[tokio::test]
+async fn what_could_be_sold_now_is_the_smallest_of_three_limits() {
+    let w = World::new();
+    w.seller.create_listing(World::new_listing()).await.unwrap();
+
+    // Enough of everything: the listing's own maximum is all that limits it.
+    let cap = w.seller.selling_capacity().await.unwrap();
+    assert_eq!(cap.listings.len(), 1);
+    assert_eq!(cap.sellable_sats, 10_002);
+    assert_eq!((cap.listings[0].listing_max_sats, cap.listings[0].sellable_sats), (10_002, 10_002));
+    assert_eq!(cap.listings[0].limit, SellingLimit::Listing);
+    assert_eq!(cap.listings[0].inventory, 100 * COIN);
+
+    // Inbound capacity under that price is what stops the largest sale, even
+    // though the wallet could deliver the asset.
+    w.ln.set_receivable(Some(5_000));
+    let cap = w.seller.selling_capacity().await.unwrap();
+    assert_eq!((cap.listings[0].deliverable_sats, cap.listings[0].sellable_sats), (10_002, 5_000));
+    assert_eq!(cap.listings[0].limit, SellingLimit::Lightning);
+
+    // A macaroon that cannot read channels leaves it unknown rather than
+    // reporting a limit that was never checked.
+    w.ln.set_receivable(None);
+    let cap = w.seller.selling_capacity().await.unwrap();
+    assert_eq!(cap.listings[0].sellable_sats, 10_002);
+    assert_eq!(cap.listings[0].limit, SellingLimit::Unknown);
+
+    // A node that cannot be reached is the same answer, not an error: the
+    // dashboard still has something to show.
+    w.ln.set_offline(true);
+    assert_eq!(w.seller.selling_capacity().await.unwrap().listings[0].limit, SellingLimit::Unknown);
+    w.ln.set_offline(false);
+
+    // Offering more than the wallet holds: the holding is the limit.
+    let w = World::new();
+    let mut big = World::new_listing();
+    big.max_quantity = 500.0;
+    w.seller.create_listing(big).await.unwrap();
+    let cap = w.seller.selling_capacity().await.unwrap();
+    assert_eq!(cap.listings[0].listing_max_sats, 500_002);
+    assert_eq!(cap.listings[0].deliverable_sats, 100_002, "100 units at 1000 sats, plus the bundle and the fee");
+    assert_eq!(cap.listings[0].limit, SellingLimit::Inventory);
+}
+
 #[tokio::test]
 async fn listing_preflight_catches_unsellable_setups() {
     let w = World::new();
@@ -1081,7 +1176,9 @@ async fn listing_preflight_catches_unsellable_setups() {
 
     // Capacity warnings rather than refusals, since capacity changes.
     w.ln.set_receivable(Some(500));
-    assert!(w.seller.preflight(&ok).await.unwrap().warnings.iter().any(|x| x.contains("can currently receive")));
+    let warned = w.seller.preflight(&ok).await.unwrap();
+    assert!(warned.warnings.iter().any(|x| x.contains("in one payment")), "{:?}", warned.warnings);
+    assert_eq!(warned.sellable_sats, 500, "no more can be sold than one payment can bring in");
     w.ln.set_receivable(None);
     assert!(w.seller.preflight(&ok).await.unwrap().warnings.iter().any(|x| x.contains("could not be read")));
 

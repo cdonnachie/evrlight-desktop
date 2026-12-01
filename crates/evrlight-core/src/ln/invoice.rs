@@ -78,6 +78,39 @@ pub fn check_invoice(
             "the invoice is not locked to your secret, so paying it would not be protected; refusing it",
         ));
     }
+    summarize(&invoice, bolt11, expected_sats, now)
+}
+
+/// An invoice this application is about to pay itself, read with the checks
+/// that do not depend on a swap: it parses, it is signed, it is for the right
+/// network, it names a whole number of satoshis, and it can still be paid.
+///
+/// There is no payment hash to compare against here, because the hash is the
+/// payee's own. The caller is agreeing to pay whoever the invoice names, so
+/// the amount and the payee are what it has to show before paying.
+pub fn read_payable_invoice(bolt11: &str, network: Network, now: u64) -> Result<InvoiceSummary> {
+    let invoice = Bolt11Invoice::from_str(bolt11.trim())
+        .map_err(|e| Error::validation(format!("that is not a valid Lightning invoice ({e})")))?;
+    invoice.check_signature().map_err(|_| Error::validation("the invoice signature is not valid"))?;
+    if !network.accepts_bolt11_currency(invoice.currency()) {
+        return Err(Error::validation(format!(
+            "the invoice is for a different Bitcoin network ({:?}); refusing it",
+            invoice.currency()
+        )));
+    }
+    let msat = invoice
+        .amount_milli_satoshis()
+        .ok_or_else(|| Error::validation("the invoice does not say how much to pay, so the amount would have to be guessed; refusing it"))?;
+    if msat % 1000 != 0 {
+        return Err(Error::validation("the invoice asks for a fraction of a satoshi; refusing it"));
+    }
+    summarize(&invoice, bolt11, msat / 1000, now)
+}
+
+/// The checks and fields common to both readers: still payable, not asking to
+/// hold the payment for an unreasonable time, and nothing in its text that
+/// could matter when displayed.
+fn summarize(invoice: &Bolt11Invoice, bolt11: &str, amount_sats: u64, now: u64) -> Result<InvoiceSummary> {
     let expires_at = invoice
         .duration_since_epoch()
         .checked_add(invoice.expiry_time())
@@ -99,10 +132,11 @@ pub fn check_invoice(
         }
         lightning_invoice::Bolt11InvoiceDescriptionRef::Hash(_) => String::new(),
     };
+    let hash: &[u8] = invoice.payment_hash().as_ref();
     Ok(InvoiceSummary {
         bolt11: bolt11.trim().to_ascii_lowercase(),
-        amount_sats: expected_sats,
-        payment_hash: hex::encode(expected_hash),
+        amount_sats,
+        payment_hash: hex::encode(hash),
         expires_at,
         min_final_cltv_delta: cltv,
         payee_pubkey: invoice.recover_payee_pub_key().to_string(),
@@ -184,6 +218,28 @@ mod tests {
         assert_eq!(s.description, "EvrLight test");
         // Uppercase (as some QR encoders produce) is accepted too.
         check_invoice(&inv.to_ascii_uppercase(), Network::Testnet, &HASH, 135, NOW).unwrap();
+    }
+
+    /// Reading an invoice the seller pastes in to pay out of the built-in
+    /// node: the amount comes from the invoice, never from the caller.
+    #[test]
+    fn an_invoice_to_pay_out_is_read_but_not_told_what_to_say() {
+        let inv = invoice(Some(25_000_000), NOW, 3600, 40);
+        let s = read_payable_invoice(&inv, Network::Testnet, NOW).unwrap();
+        assert_eq!(s.amount_sats, 25_000);
+        assert_eq!(s.payment_hash, hex::encode(HASH));
+        assert_eq!(s.description, "EvrLight test");
+
+        // No amount means the application would have to guess one.
+        let err = read_payable_invoice(&invoice(None, NOW, 3600, 40), Network::Testnet, NOW).unwrap_err().to_string();
+        assert!(err.contains("how much to pay"), "{err}");
+        // Fractions of a satoshi would make the figure shown a rounded one.
+        let err = read_payable_invoice(&invoice(Some(1_500), NOW, 3600, 40), Network::Testnet, NOW).unwrap_err().to_string();
+        assert!(err.contains("fraction of a satoshi"), "{err}");
+        // And the same refusals as any other invoice.
+        assert!(read_payable_invoice(&inv, Network::Regtest, NOW).is_err(), "wrong network");
+        assert!(read_payable_invoice(&inv, Network::Testnet, NOW + 3600).is_err(), "expired");
+        assert!(read_payable_invoice("not an invoice", Network::Testnet, NOW).is_err());
     }
 
     #[test]

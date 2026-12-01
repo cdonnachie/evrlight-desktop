@@ -35,11 +35,12 @@ import {
   sellerTone,
 } from "../lib/labels";
 import { keyForDisplay, shortKey } from "../lib/offers";
+import { limitReason, needsRoomToReceive } from "../lib/selling";
 import { SUGGESTION_EVR, listingFromSuggestion, sortSuggestions, type ListingPrefill } from "../lib/suggestions";
 import { useAction, useApp, useBackend, useLoad, useNow, useViewPreference } from "../state/services";
 
 const STAY_ONLINE =
-  "Your computer, Evrmore node and Lightning node must stay on and connected while a listing is active and until every sale has finished. Closing the window, sleep, shutdown or losing the connection stops sales, and can prevent a payment from being collected or an asset from being reclaimed in time. Listings stay visible on relays for a while after you go offline.";
+  "Your computer, Evrmore node and Lightning node must stay on and connected while a listing is active and until every sale has finished. Closing the window no longer stops that: the application keeps running in the tray, and while a swap is in flight it asks Windows not to idle into sleep. Neither of those helps if the computer is put to sleep, shut down, or loses its connection, which can prevent a payment from being collected or an asset from being reclaimed in time. Listings stay visible on relays for a while after you go offline.";
 
 const VALIDITY: { value: string; label: string; secs: number | null }[] = [
   { value: "3600", label: "1 hour", secs: 3600 },
@@ -151,8 +152,10 @@ function PreflightResult({ result, asset }: { result: ListingPreflight; asset: s
         <dd>{formatSats(result.max_price_sats)}</dd>
         <dt>Estimated network fee for each deposit</dt>
         <dd>{formatBaseUnits(result.estimated_deposit_fee)} EVR</dd>
-        <dt>Lightning receiving capacity</dt>
-        <dd>{result.receivable_sats === null ? "not readable with this macaroon" : formatSats(result.receivable_sats)}</dd>
+        <dt>Lightning can take in one payment</dt>
+        <dd>{result.capacity === null ? "not readable with this macaroon" : formatSats(result.capacity.largest_single_sats)}</dd>
+        <dt>Most this listing could sell right now</dt>
+        <dd>{formatSats(result.sellable_sats)}</dd>
       </dl>
       {result.warnings.length === 0 ? (
         <p className="inline-ok">No warnings.</p>
@@ -496,6 +499,76 @@ function ListingRow({ listing, now, onChanged }: { listing: Listing; now: number
   );
 }
 
+/**
+ * The figure a seller needs before any other: what a sale could actually
+ * bring in today. Three things can hold it back and the smallest one wins,
+ * so the limit is named rather than left to be guessed at.
+ */
+function SellingCapacityPanel() {
+  const { go } = useApp();
+  const capacity = useLoad((b) => b.sellingCapacity(), [], { on: ["market", "swaps", "status"], everyMs: 30_000 });
+  if (capacity.error) {
+    return (
+      <ErrorNote
+        error={capacity.error}
+        onRetry={capacity.reload}
+        prefix="What you can sell right now could not be worked out"
+      />
+    );
+  }
+  if (capacity.data === undefined) return <Loading what="selling capacity" />;
+  const node = capacity.data.capacity;
+  return (
+    <Panel title="What you can sell right now">
+      {capacity.data.listings.length === 0 ? (
+        <p className="muted">No listing is running, so there is nothing to sell yet.</p>
+      ) : (
+        <dl className="quote-lines">
+          {capacity.data.listings.map((l) => (
+            <Fragment key={l.listing_id}>
+              <dt>
+                {l.asset_name} <span className="muted">— limited by {limitReason(l)}</span>
+              </dt>
+              <dd>{formatSats(l.sellable_sats)}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      {node === null ? (
+        <p className="small muted">
+          The macaroon in use cannot read this node's channels, so these figures do not account for Lightning capacity at
+          all.
+        </p>
+      ) : (
+        <p className="small muted">
+          This node can take {formatSats(node.largest_single_sats)} in one payment
+          {node.receivable_sats > node.largest_single_sats
+            ? ` (${formatSats(node.receivable_sats)} across ${formatInteger(node.channels)} channels, which only a buyer whose wallet splits payments can use)`
+            : ""}
+          , and could pay out {formatSats(node.sendable_sats)}.
+          {node.unannounced_sats > 0
+            ? " Some of that capacity is in channels a payer cannot find on the public network; invoices carry route hints so they can still be reached."
+            : ""}
+        </p>
+      )}
+      {needsRoomToReceive(capacity.data) ? (
+        <Callout tone="warn" title="Room to receive is what limits your sales">
+          <p>
+            A buyer can only pay you while the far side of one of your channels holds that much. Every sale moves it to your
+            side, so selling without ever spending eventually stops you selling at all. Paying a Lightning invoice out of
+            your node moves it back; with the built-in node this application can do that for you.
+          </p>
+          <div>
+            <button type="button" className="btn" onClick={() => go({ page: "settings" })}>
+              Open Settings
+            </button>
+          </div>
+        </Callout>
+      ) : null}
+    </Panel>
+  );
+}
+
 function Listings({ listings, now, onChanged }: { listings: Listing[]; now: number; onChanged: () => void }) {
   const [hide, setHide] = useViewPreference<boolean>("sell.hidePutAwayListings", true);
   const all = [...listings].sort((a, b) => b.created_at - a.created_at);
@@ -696,7 +769,7 @@ function SellReady() {
 
   return (
     <>
-      <Callout tone="warn" title="Selling only works while everything stays on">
+      <Callout tone="warn" title="Selling only works while this computer stays on">
         <p>{STAY_ONLINE}</p>
       </Callout>
 
@@ -717,6 +790,8 @@ function SellReady() {
           <WalletSummary wallet={wallet.data} />
         </div>
       )}
+
+      <SellingCapacityPanel />
 
       <h2 className="section-title">Your listings</h2>
       {listings.error ? <ErrorNote error={listings.error} onRetry={listings.reload} prefix="Your listings could not be loaded" /> : null}

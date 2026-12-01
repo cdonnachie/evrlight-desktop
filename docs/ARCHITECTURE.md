@@ -135,6 +135,56 @@ No reference source code is copied into this repository. Both reference
 repositories ship an MIT `LICENSE` (while their source headers say "All rights
 reserved"; see `PLAN.md` D2).
 
+### The headless seller
+
+`crates/evrlight-sellerd` is a second binary around the same
+`evrlight-core` seller engine. Where the desktop keeps its settings in
+`settings.json` and its secrets in the operating system's credential store,
+the daemon reads both from one JSON file (secrets by path, by preference),
+because a headless machine has no credential store. It assembles its own
+adapters rather than sharing `src-tauri/src/runtime.rs`, which is desktop
+code: the engines are shared, the wiring is not.
+
+Three things in it are its own rather than the engine's:
+
+- **Declarative listings.** The file is the truth on startup.
+  `listings::plan` compares it with the active listings in the database and
+  returns the smallest set of actions that makes them agree (create, replace,
+  withdraw). Deciding is pure and tested separately from doing, because the
+  doing withdraws real listings. `Terms` carries every field that is part of
+  an offer, including the two derived rates, so a change in the file cannot go
+  unnoticed and leave a listing selling at the old price.
+- **One daemon per data directory.** SQLite in WAL mode would happily let two
+  seller engines drive one database, and they would each build their own
+  deposit for the same sale. A lock file created exclusively in the data
+  directory is what prevents it.
+- **A status file**, rewritten whole (write, then rename) after every pass.
+  Not a port: a listening socket on a selling machine is one more thing to
+  authenticate and one more way in, and it would hold nothing that `ssh` and
+  `cat` cannot reach.
+
+### Refunds signed in advance
+
+`SellerEngine::standby_refund` signs the refund for a sale as soon as its
+deposit exists, long before the timelock. The result
+([`StandbyRefund`](../crates/evrlight-core/src/seller.rs)) is safe to leave
+with somebody else: it can only pay an address of the seller's own wallet,
+the chain rejects it before its locktime, and if the buyer claims instead it
+spends an output that no longer exists. The core signs and returns it; it
+writes nothing. The daemon is what puts one file per sale in `refunds_dir`
+and removes it once the sale can no longer need it.
+
+`evrlight-sellerd --watch-config` is the other end: a machine with an Evrmore
+node, no keys of any kind, that sends each refund once its height is reached
+and the contract is still unspent. Because a file is still input, each one is
+checked against itself before it is used — the transaction must parse, match
+the id in the file, and spend the contract the file names.
+
+What this cannot cover is the Lightning side. Settling a held payment needs
+the preimage, which does not exist until the buyer claims, so it cannot be
+pre-signed. The seller's asset has a safety net; the seller's payment does
+not.
+
 ### Self-hosted, two-party mode
 
 In the reference design a third party (the swapservice) publishes offers,
@@ -214,7 +264,19 @@ How the blast radius is kept small anyway:
   amounts before LND is asked (`check_channel_amounts`), takes a lock so two
   clicks cannot open two channels, and the interface asks for confirmation
   with both amounts written out.
-- **The second is paying for a purchase.** A buyer who uses the built-in
+- **The second is paying an invoice out** (`managed_lnd_pay_out`), which is
+  how a seller gets room to receive back. Being paid moves the far side's
+  coins to this node's side of the channel, so a seller who only ever
+  receives eventually cannot be paid at all; only paying somebody moves them
+  back. The invoice is read in Rust first
+  (`ln::invoice::read_payable_invoice`: it parses, it is signed, it is for
+  this network, it names a whole number of satoshis, it has not expired), the
+  amount comes from the invoice rather than from the interface, and the
+  amount the interface showed is passed back and must match or nothing is
+  paid. An invoice already paid is not paid again. Which channel the payment
+  leaves by is LND's choice, so the room freed up is not necessarily where
+  the seller wanted it.
+- **The third is paying for a purchase.** A buyer who uses the built-in
   node can pay from the purchase screen. The command
   (`managed_lnd_pay_purchase`) takes a purchase id and nothing else: the
   invoice paid is the one stored with that purchase, which the buyer engine
@@ -276,6 +338,38 @@ It means neither party can take the other's funds by misbehaving within the
 protocol, and no intermediary holds funds. It does **not** mean there is
 nothing to trust. This application should not be described as "trustless".
 Sections 5 and 6 list what each side relies on.
+
+### What a seller can actually sell
+
+Three separate things limit a sale, and the smallest one decides:
+
+1. the listing's own maximum quantity;
+2. what the wallet holds of the asset;
+3. what one Lightning payment can bring in.
+
+The third is the one sellers get wrong. `Lightning::capacity` reads the
+node's channels (`GET /v1/channels`, `offchain:read`) and reports what could
+really move: balances less each side's reserve and, for a channel this node
+opened, the commitment fees LND makes it hold back. It is read the same way
+the built-in node's own channel list is read, so the two cannot disagree.
+From that come two figures that are not interchangeable:
+
+- **receivable**, added up over every usable channel, which only a payer that
+  splits one payment across routes can use in full; and
+- **largest single**, one channel's worth, which is what a payer that does
+  not split payments is limited to.
+
+`SellerEngine::selling_capacity` combines those with the wallet and each
+live listing's terms and names the limit (`SellingLimit`), which the Sell
+page shows per listing. A macaroon that cannot read channels gives
+`Unknown`, not zero: the limit was never checked, and saying so is different
+from claiming there is no capacity.
+
+Hold invoices are created with LND's `private: true`, so LND adds route hints
+for channels a payer could not find in the public graph. Without them
+capacity in an unannounced channel cannot be reached at all, and an
+unannounced channel is what a liquidity provider usually opens. The cost is
+that a hint names the peer and the channel to whoever reads the invoice.
 
 ## 4. State machines and persistence
 

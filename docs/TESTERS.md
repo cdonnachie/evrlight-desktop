@@ -53,8 +53,16 @@ one with a channel that has receiving capacity), and a Nostr identity
 created in Settings. The Sell screen lists whatever is still missing.
 [`WALKTHROUGH.md`](WALKTHROUGH.md) covers it.
 
+A seller who would rather not keep a desktop open at all can run the headless
+seller instead: [`SELLERD.md`](SELLERD.md). It has not been soak-tested, so
+treat it as the newest part of this.
+
 A seller's computer has to stay on and connected while a listing is open and
-until every sale has finished.
+until every sale has finished. The window can be closed: the application
+keeps running in the tray, its icon says what is in flight, and quitting is
+done from there. While a swap is in flight it also asks Windows not to idle
+into sleep. None of that survives the computer sleeping, shutting down or
+losing its connection.
 
 ## Both sides on one computer
 

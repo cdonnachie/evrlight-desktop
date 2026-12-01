@@ -197,8 +197,10 @@ export default function Sale({ id }: { id: string }) {
           {!finished ? (
             <Callout tone="warn" title="Keep this computer, your Evrmore node and your Lightning node on and connected">
               <p>
-                This sale is not finished. Closing the window, sleep, shutdown or losing the connection can prevent the
-                payment from being collected or the asset from being reclaimed in time.
+                This sale is not finished. Closing the window is safe — the application keeps running in the tray and
+                asks the computer not to idle into sleep while a swap is in flight — but sleeping, shutting down,
+                quitting from the tray or losing the connection can still prevent the payment from being collected or the
+                asset from being reclaimed in time.
               </p>
             </Callout>
           ) : null}

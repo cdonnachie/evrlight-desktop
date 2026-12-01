@@ -118,11 +118,20 @@ function Services({ status }: { status: AppStatus }) {
                 ) : null}
               </p>
               <p>
-                Receiving capacity:{" "}
-                {lightning.receivable_sats === null ? (
+                Can receive:{" "}
+                {lightning.capacity === null ? (
                   "not readable with this macaroon"
                 ) : (
-                  <span className="num">{formatSats(lightning.receivable_sats)}</span>
+                  <>
+                    <span className="num">{formatSats(lightning.capacity.largest_single_sats)}</span> in one payment
+                    {lightning.capacity.receivable_sats > lightning.capacity.largest_single_sats ? (
+                      <span className="muted">
+                        {" "}
+                        ({formatSats(lightning.capacity.receivable_sats)} across {lightning.capacity.channels} channels, which
+                        only a buyer that splits payments can use)
+                      </span>
+                    ) : null}
+                  </>
                 )}
               </p>
             </>

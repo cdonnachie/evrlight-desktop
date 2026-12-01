@@ -13,7 +13,8 @@ swap protocol. One application serves both buyers and sellers.
 
 - **Sellers** connect their own Evrmore Core wallet and a Lightning node,
   pick an asset, set a price in satoshis, and publish a listing to Nostr
-  relays. Sales then complete unattended, as long as the computer stays on.
+  relays. Sales then complete unattended, as long as the computer stays on
+  (the window can be closed; the application keeps running in the tray).
   The Lightning node is either the seller's own LND, or a **built-in node**
   the application downloads, runs and unlocks itself (Bitcoin testnet4; see
   "Built-in Lightning node" below for what that does and does not yet do).
@@ -140,14 +141,22 @@ by a buyer whose wallet has a route to one of its channel peers.** No service
 that sells receiving capacity was found on testnet4. For a test the surest
 arrangement is a channel directly between the buyer's node and the seller's.
 
+**Being paid uses that capacity up.** Every sale moves coins from the far
+side of a channel to yours, which is the same room the next buyer needs. The
+Sell page shows what each listing could actually sell right now and which of
+the three limits (the listing, the asset held, Lightning) is the binding one.
+With the built-in node you can pay an invoice out from the channels screen,
+which moves the room back; with your own node the application cannot do it
+for you, because the macaroon it asks for deliberately cannot spend.
+
 What it does not do: close a channel, or send coins out of the node's wallet.
 Both are done with `lncli`; see [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md).
 
 What changes compared with your own node: the application starts this node
 and holds its wallet password, so it controls it completely, and it can spend
-from it in two ways, each only when you ask and confirm: opening a channel,
-and paying the invoice of a purchase. It runs only while the application
-runs.
+from it in three ways, each only when you ask and confirm: opening a channel,
+paying the invoice of a purchase, and paying an invoice out to get room to
+receive back. It runs only while the application runs.
 
 ## Build and run
 
@@ -214,12 +223,28 @@ progress. They do **not** back up your Evrmore wallet or your Lightning node,
 which have their own backups; an LND seed alone does not restore channel
 funds. See [`docs/RECOVERY.md`](docs/RECOVERY.md).
 
+## Selling without a desktop
+
+[`docs/SELLERD.md`](docs/SELLERD.md) covers `evrlight-sellerd`: the same
+seller engine driven by a configuration file, with no window, for a machine
+that stays on. It publishes the listings the file names, finishes what buyers
+start, and writes a status file. It is not remote-controlled and it holds its
+secrets in files, so read that document before using it. It can also leave
+one signed refund per sale on disk, which a second machine holding no keys
+can send if a buyer never claims.
+
+It has not been soak-tested. Build it with
+`cargo build --release -p evrlight-sellerd`.
+
 ## Things to know before selling
 
 - Your computer, Evrmore Core and LND must stay **on and connected** from the
-  moment you list until every sale has finished. Closing the window quits the
-  app. Sleep, shutdown or a lost connection stop it. A listing remains visible
-  on relays for a while after you go offline.
+  moment you list until every sale has finished. Closing the window is safe:
+  the application carries on in the tray, where the icon shows what is in
+  flight and quitting is deliberate, and while a swap is in flight it asks
+  Windows not to idle into sleep. That is all it can do — sleep, shutdown,
+  a crash or a lost connection still stop it. A listing remains visible on
+  relays for a while after you go offline.
 - Being offline at the wrong moment can cost you a payment (the buyer claims
   while your node cannot collect) or delay getting an asset back.
 - Use a restricted macaroon, keep Evrmore Core's RPC on localhost, and keep

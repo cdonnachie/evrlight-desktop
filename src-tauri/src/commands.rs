@@ -24,6 +24,7 @@ use evrlight_core::evr::tx::htlc_spend_size;
 use evrlight_core::evr::wallet::SellerWallet;
 use evrlight_core::evr::{Address, AddressKind};
 use evrlight_core::keys::Seed;
+use evrlight_core::ln::invoice;
 use evrlight_core::ln::lnd::{check_macaroon_hex, LndConfig, LndTls};
 use evrlight_core::ln::managed::{self as lnd_managed, BitcoinChain, PaymentInfo, PaymentState, PeerSuggestion, WalletState};
 use evrlight_core::ln::Lightning;
@@ -32,7 +33,7 @@ use evrlight_core::nostr::market::{Availability, MarketOffer, MarketSuggestion};
 use evrlight_core::nostr::relay::{RelayState, RelayStatus};
 use evrlight_core::nostr::{LocalSigner, NostrSigner};
 use evrlight_core::protocol::pricing::PriceBreakdown;
-use evrlight_core::seller::{Listing, ListingPreflight, NewListing, SellerSwap};
+use evrlight_core::seller::{Listing, ListingPreflight, NewListing, SellerSwap, SellingCapacity};
 use evrlight_core::store::HistoryEntry;
 use evrlight_core::Network;
 use serde::{Deserialize, Serialize};
@@ -156,6 +157,29 @@ impl AppState {
         Ok(Held { runtime: Some(runtime), _guard: guard })
     }
 
+    /// One pass over the unfinished swaps, for the tray and the sleep
+    /// request (`tray.rs`). Returns `None` while the runtime is not usable,
+    /// which is not the same as there being nothing in flight: a swap that
+    /// cannot be read must not look finished.
+    pub(crate) async fn watch(&self) -> Option<crate::tray::Watch> {
+        let rt = self.runtime().await.ok()?;
+        let purchases: Vec<BuyerSwap> = rt.store.list_active().ok()?;
+        let sales: Vec<SellerSwap> = rt.store.list_active().ok()?;
+        let in_flight = purchases.len() + sales.len();
+        // Flagged swaps are looked for among all of them, not only the
+        // unfinished ones: a sale that ended badly is exactly the kind that
+        // needs somebody. A purchase the person has put away is not.
+        let all_purchases: Vec<BuyerSwap> = rt.store.list().ok()?;
+        let all_sales: Vec<SellerSwap> = rt.store.list().ok()?;
+        let mut attention: Vec<(String, String)> = all_purchases
+            .into_iter()
+            .filter(|s| !s.dismissed)
+            .filter_map(|s| s.attention.map(|text| (s.id, text)))
+            .collect();
+        attention.extend(all_sales.into_iter().filter_map(|s| s.attention.map(|text| (s.id, text))));
+        Some(crate::tray::Watch { in_flight, attention })
+    }
+
     fn changed(&self, what: &'static str) {
         *self.status_cache.lock().unwrap() = None;
         (self.notifier())(what);
@@ -222,7 +246,8 @@ pub struct LightningStatus {
     block_height: Option<u32>,
     /// Unix time of the newest block the node has; shows progress while syncing.
     best_header_timestamp: Option<u64>,
-    receivable_sats: Option<u64>,
+    /// What the node could receive and pay. `None` when it could not be read.
+    capacity: Option<evrlight_core::ln::Capacity>,
 }
 
 /// Everything the Settings page shows about the built-in Lightning node.
@@ -435,11 +460,11 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
         match &rt.lightning {
             Some(node) => {
                 let info = timed("The Lightning node", node.info()).await;
-                let receivable = match &info {
-                    Ok(_) => timed("The Lightning node", node.receivable_sats()).await.unwrap_or(None),
+                let capacity = match &info {
+                    Ok(_) => timed("The Lightning node", node.capacity()).await.unwrap_or(None),
                     Err(_) => None,
                 };
-                Some((info, receivable))
+                Some((info, capacity))
             }
             None => None,
         }
@@ -490,7 +515,7 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
 
     let managed = rt.settings.lightning_mode == LightningMode::Managed;
     let lightning = match lightning_result {
-        Some((Ok(info), receivable)) => {
+        Some((Ok(info), capacity)) => {
             let right_network = rt.settings.network.lnd_network_names().contains(&info.network.as_str());
             let error = if !right_network {
                 Some(format!(
@@ -516,7 +541,7 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
                 synced: Some(info.synced_to_chain),
                 block_height: Some(info.block_height),
                 best_header_timestamp: Some(info.best_header_timestamp).filter(|t| *t > 0),
-                receivable_sats: receivable,
+                capacity,
             }
         }
         Some((Err(e), _)) => {
@@ -538,7 +563,7 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
                 synced: None,
                 block_height: None,
                 best_header_timestamp: None,
-                receivable_sats: None,
+                capacity: None,
             }
         }
         None => {
@@ -559,7 +584,7 @@ async fn compute_status(rt: &Runtime, state: &AppState) -> AppStatus {
                 synced: None,
                 block_height: None,
                 best_header_timestamp: None,
-                receivable_sats: None,
+                capacity: None,
             }
         }
     };
@@ -935,6 +960,13 @@ pub async fn cancel_listing(state: State<'_, AppState>, id: String) -> CmdResult
 #[tauri::command]
 pub async fn list_listings(state: State<'_, AppState>) -> CmdResult<Vec<Listing>> {
     state.runtime().await?.store.list().map_err(err)
+}
+
+/// What each live listing could sell right now, and what holds it back.
+#[tauri::command]
+pub async fn selling_capacity(state: State<'_, AppState>) -> CmdResult<SellingCapacity> {
+    let rt = state.runtime().await?;
+    seller(&rt)?.selling_capacity().await.map_err(err)
 }
 
 #[tauri::command]
@@ -1379,6 +1411,113 @@ pub async fn managed_lnd_pay_purchase(state: State<'_, AppState>, id: String) ->
     let _ = rt.store.append_history(&id, now, &note);
     state.changed("swaps");
     Ok(payment)
+}
+
+// ------------------------------------------------- room to receive again ---
+
+/// What paying an invoice out of the built-in node would involve.
+///
+/// A seller can only be paid while the far side of a channel has room to pay
+/// them. Every sale uses some of that room up and turns it into room to send,
+/// so a seller who sells and never spends eventually cannot sell at all.
+/// Paying an invoice out puts it back.
+#[derive(Serialize)]
+pub struct Payout {
+    /// The built-in node is this copy's selected Lightning node. With the
+    /// seller's own node this application cannot pay anything: the macaroon
+    /// it asks for is deliberately unable to spend.
+    available: bool,
+    can_pay: bool,
+    /// Why not, when it cannot be paid.
+    reason: Option<String>,
+    amount_sats: u64,
+    /// The most that would be spent on routing fees, on top of the amount.
+    fee_limit_sats: u64,
+    can_send_sats: Option<u64>,
+    payee_pubkey: Option<String>,
+    description: Option<String>,
+    expires_at: Option<u64>,
+    /// What this node's map of the network says about reaching the payee.
+    /// Advisory: it never enables or disables paying.
+    route: Option<lnd_managed::RouteCheck>,
+}
+
+#[tauri::command]
+pub async fn managed_lnd_check_payout(state: State<'_, AppState>, bolt11: String) -> CmdResult<Payout> {
+    let mut view = Payout {
+        available: false,
+        can_pay: false,
+        reason: None,
+        amount_sats: 0,
+        fee_limit_sats: 0,
+        can_send_sats: None,
+        payee_pubkey: None,
+        description: None,
+        expires_at: None,
+        route: None,
+    };
+    let settings = match managed_selected(&state) {
+        Ok(s) => s,
+        Err(e) => {
+            view.reason = Some(e);
+            return Ok(view);
+        }
+    };
+    view.available = true;
+    let chain = settings.managed_chain();
+    let invoice = match invoice::read_payable_invoice(&bolt11, settings.network, SystemClock.now()) {
+        Ok(i) => i,
+        Err(e) => {
+            view.reason = Some(sentence(&e.to_string()));
+            return Ok(view);
+        }
+    };
+    view.amount_sats = invoice.amount_sats;
+    view.fee_limit_sats = lnd_managed::fee_limit_for(invoice.amount_sats);
+    view.payee_pubkey = Some(invoice.payee_pubkey.clone());
+    view.description = Some(invoice.description.clone());
+    view.expires_at = Some(invoice.expires_at);
+    view.can_send_sats = state.managed.can_send_sats(chain).await.ok();
+    view.reason = match view.can_send_sats {
+        Some(s) if s < invoice.amount_sats + view.fee_limit_sats => Some(format!(
+            "This node's channels can send {s} sats; this invoice needs {} plus up to {} in fees. Coins in the node's on-chain wallet do not count until they are in an open channel.",
+            invoice.amount_sats, view.fee_limit_sats
+        )),
+        _ => None,
+    };
+    view.can_pay = view.reason.is_none();
+    if view.can_pay {
+        view.route = state.managed.route(chain, &invoice.payee_pubkey, invoice.amount_sats).await.ok();
+    }
+    Ok(view)
+}
+
+/// **Moves funds.** Pay an invoice out of the built-in Lightning node, which
+/// is how room to send becomes room to receive again.
+///
+/// `amount_sats` is what the person was shown. The invoice is read again here
+/// and refused if it asks for anything else, so that what was agreed to and
+/// what is paid cannot differ. Which channel the payment leaves by is LND's
+/// choice, so the room it frees up is not necessarily in the channel the
+/// seller had in mind.
+#[tauri::command]
+pub async fn managed_lnd_pay_out(state: State<'_, AppState>, bolt11: String, amount_sats: u64) -> CmdResult<PaymentInfo> {
+    let settings = managed_selected(&state)?;
+    let chain = settings.managed_chain();
+    let invoice = invoice::read_payable_invoice(&bolt11, settings.network, SystemClock.now()).map_err(|e| sentence(&e.to_string()))?;
+    if invoice.amount_sats != amount_sats {
+        return Err(format!(
+            "This invoice asks for {} sats, not the {amount_sats} that was shown. Nothing was paid.",
+            invoice.amount_sats
+        ));
+    }
+    // Pressing the button twice must not pay twice.
+    if let Some(existing) = state.managed.payment(chain, &invoice.payment_hash).await.map_err(|e| sentence(&e))? {
+        if existing.state != PaymentState::Failed {
+            return Ok(existing);
+        }
+    }
+    state.managed.pay(chain, &invoice.bolt11, invoice.amount_sats).await
 }
 
 // ---------------------------------------------------------------- backup ---

@@ -170,15 +170,28 @@ Written to be read before relying on this software for anything.
     killed rather than closed, LND keeps running until the next start.
   - Pins exist for Windows, Linux (x86-64) and macOS (Intel and Apple
     silicon); only Windows was run.
-- **Private channels.** Hold invoices are created without route hints. A
-  seller whose only inbound capacity is in unannounced channels will not
-  receive payments.
+- **Private channels.** Hold invoices are now created with `private: true`, so
+  LND adds route hints for channels a payer could not find in the public
+  graph. Two caveats. A hint tells the buyer which peer the seller has a
+  channel with, so being reachable through an unannounced channel costs that
+  much privacy. And the effect has only been checked at the level of the
+  request LND is sent: no payment has yet been routed to a seller whose
+  inbound capacity was entirely in an unannounced channel, and the reference
+  buyer page has not been tried against an invoice carrying hints.
+- **Getting room to receive back is manual, and only with the built-in
+  node.** Every sale turns room to receive into room to send. The built-in
+  node can pay an invoice out to reverse that, one invoice at a time, chosen
+  by the seller; LND picks the channel it leaves by, so the room may not come
+  back where it was wanted. With the seller's own node the application cannot
+  pay at all, by design, and only says what the figures are. Nothing is
+  automatic: no loop-out, no submarine swap, no arrangement with a liquidity
+  provider.
 - **No fee bumping.** A claim or refund is broadcast once at a computed fee
   and re-broadcast unchanged if dropped. If fees rise sharply it can stay
   unconfirmed. Evrmore testnet has no fee estimate available, so the fallback
   rate (5000 units per byte, the reference's value) is what is normally used.
 - **Manual recovery is basic.** A command-line tool can build a claim or a
-  refund from the seed and database (`RECOVERY.md` §6), but only for a deposit
+  refund from the seed and database (`RECOVERY.md` §7), but only for a deposit
   the application had already recorded. It does not look at the chain or
   judge whether acting is safe.
 - **No offer links.** Offers are discovered through relays only. The reference
@@ -186,10 +199,55 @@ Written to be read before relying on this software for anything.
   an offer, and this app does not parse them.
 - **Remote Nostr signers (NIP-46) are not implemented.** The identity key is
   generated or imported locally. See `NOSTR.md` §5.
-- **No tray, no service mode.** Closing the window quits the application and
-  stops all sales. There is no component that keeps a seller available while
-  the desktop app is closed, asleep or offline.
-- **No notifications** when a sale needs attention; you have to look.
+- **Staying available still means staying on.** Closing the window now
+  leaves the application running in the tray, and while a purchase or sale is
+  unfinished it asks the operating system not to idle into sleep. Both have
+  narrow limits:
+  - The sleep request is implemented on Windows only
+    (`SetThreadExecutionState`, system only, so the screen still turns off and
+    locks). On macOS and Linux nothing is asked for and the log says so.
+  - It stops the idle timer and nothing else: not a deliberate sleep, a lid
+    closing, a shutdown, a crash, a battery running out or the network going
+    away.
+  - A listing on its own does not hold it; only an unfinished swap does.
+  - For a seller who does not want to depend on a desktop at all there is
+    now `evrlight-sellerd` (see `SELLERD.md`), with the limitations below.
+- **The headless seller (`evrlight-sellerd`) is new and unproven.**
+  - **No soak test.** It works in development and its parts are tested, but
+    nobody has left it selling unattended for a week. The procedure is in
+    `SELLERD.md`; until it has been run, the honest claim is that it works,
+    not that a seller can rely on it.
+  - **It cannot be driven remotely.** No port, no API, no authentication. The
+    desktop application cannot control it and nor can anything else; changing
+    what it sells means editing its file and restarting it. Monitoring is a
+    status file read over `ssh`.
+  - **Its secrets are files**, because a headless machine has no credential
+    store: the seed, the Nostr identity key, the Evrmore RPC password and an
+    LND macaroon. Whoever can read them can sell as that seller, and with the
+    seed and the wallet together can take what that wallet holds.
+  - **It manages no Lightning.** It needs an LND node that is already running
+    with inbound capacity; it cannot open a channel or pay anything out, so
+    the capacity a seller uses up by selling has to be restored elsewhere.
+  - **It assembles its own engines** rather than sharing the desktop's wiring
+    code, so a change to one has to be made in the other. The engines
+    themselves are the same code.
+  - **One listing per asset**, and a listing that ends by itself (sold out,
+    expired) is not republished.
+  - **Only Windows and Linux were built**; it was run on Windows.
+- **Refunds signed in advance cover the asset, not the payment**, and only
+  the daemon writes them: the desktop application does not, so a seller who
+  only uses the window has no safety net of this kind. With
+  `refunds_dir` set, the daemon leaves one signed refund per sale on disk and
+  a second machine with no keys can send it when it comes due. Collecting a
+  buyer's Lightning payment still needs the seller's own node and the
+  preimage, so a seller who disappears mid-sale can still lose the payment.
+  Two further limits: the fee is fixed when the refund is signed, so a sharp
+  rise in fees can leave it unrelayable; and the files reveal that the sale
+  happened (asset, amount, contract, the seller's address).
+- **Notifications are best effort.** A swap that needs attention is counted in
+  the tray's tooltip and its first menu item, and a desktop notification is
+  attempted. On Windows a notification needs an installed application
+  identity, so under `tauri dev` it may not appear; nothing depends on it.
 
 ## Protocol-level risks that software cannot remove
 

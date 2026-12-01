@@ -208,7 +208,34 @@ minute):
 `T`, the contract address and all transaction ids are shown on each purchase
 and sale screen.
 
-## 6. Manual recovery without the application
+## 6. Refunds signed in advance
+
+If you sell with `evrlight-sellerd` and gave it a `refunds_dir`
+([`SELLERD.md`](SELLERD.md)), there is a third way to get an unclaimed asset
+back, and it needs neither the application nor the seed:
+
+```sh
+# on any machine with an Evrmore node and a copy of the files
+evrlight-sellerd --watch-config watch.json --once --dry-run   # what it would send
+evrlight-sellerd --watch-config watch.json --once             # send what is due
+```
+
+Or by hand, with no EvrLight software at all: each file holds `tx_hex`, which
+is a complete signed transaction, and `broadcast_from_height`, the block from
+which the chain will take it.
+
+```sh
+evrmore-cli -testnet getblockcount                    # must be >= broadcast_from_height
+evrmore-cli -testnet sendrawtransaction <tx_hex>
+```
+
+It pays an address of your own wallet. Sending it when the buyer has already
+claimed does nothing: the output is gone and the node rejects it. The one
+thing to watch is the fee, which was fixed when the refund was signed (`fee`
+in the file); if fees have risen far above it, use §7 to build a new refund
+instead.
+
+## 7. Manual recovery without the application
 
 If the application cannot be run but you have the **seed** and the
 **database**, a small command-line tool can build the one transaction that

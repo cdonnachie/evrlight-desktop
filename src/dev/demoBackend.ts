@@ -671,7 +671,15 @@ export function createDemoBackend(): { backend: Backend; controls: DemoControls 
   const handlers = new Set<(event: ChangeEvent) => void>();
   const emit = (...kinds: ChangeEvent["what"][]) => kinds.forEach((what) => handlers.forEach((h) => h({ what })));
 
-  function relays(): RelayStatus[] {
+  /**
+ * Demo capacity, in the shape the real command returns: most of the inbound
+ * in one unannounced channel, as a liquidity provider would leave it.
+ */
+function demoCapacity() {
+  return { receivable_sats: 480_000, largest_single_sats: 300_000, sendable_sats: 120_000, unannounced_sats: 300_000, channels: 2 };
+}
+
+function relays(): RelayStatus[] {
     const down = state.scenario === "trouble";
     return state.settings.relays.map((url, i) => {
       const position = down ? 2 : i % 4;
@@ -720,10 +728,10 @@ export function createDemoBackend(): { backend: Backend; controls: DemoControls 
           ? { configured: true, ok: false, error: "The wallet cannot be read while the Evrmore node is not answering.", evr_balance: null }
           : { configured: true, ok: true, error: null, evr_balance: DEMO_WALLET.evr_balance },
       lightning: !selling
-        ? { configured: false, managed, ok: false, error: null, alias: null, network: null, synced: null, block_height: null, best_header_timestamp: null, receivable_sats: null }
+        ? { configured: false, managed, ok: false, error: null, alias: null, network: null, synced: null, block_height: null, best_header_timestamp: null, capacity: null }
         : trouble
-          ? { configured: true, managed, ok: false, error: "The Lightning node is still catching up with the Bitcoin network.", alias: "demo-lnd", network: "testnet", synced: false, block_height: 4_511_208, best_header_timestamp: now() - 9 * 86400, receivable_sats: 480_000 }
-          : { configured: true, managed, ok: true, error: null, alias: "demo-lnd", network: "testnet", synced: true, block_height: 4_512_377, best_header_timestamp: now() - 400, receivable_sats: null },
+          ? { configured: true, managed, ok: false, error: "The Lightning node is still catching up with the Bitcoin network.", alias: "demo-lnd", network: "testnet", synced: false, block_height: 4_511_208, best_header_timestamp: now() - 9 * 86400, capacity: demoCapacity() }
+          : { configured: true, managed, ok: true, error: null, alias: "demo-lnd", network: "testnet", synced: true, block_height: 4_512_377, best_header_timestamp: now() - 400, capacity: null },
       relays: relays(),
       identity: state.identity,
       keychain_ok: !trouble,
@@ -912,7 +920,8 @@ export function createDemoBackend(): { backend: Backend; controls: DemoControls 
         evr_balance: DEMO_WALLET.evr_balance,
         min_price_sats: priceFor(listing.min_quantity),
         max_price_sats: priceFor(listing.max_quantity),
-        receivable_sats: null,
+        capacity: null,
+        sellable_sats: Math.min(priceFor(listing.max_quantity), priceFor(held.amount / UNIT)),
         estimated_deposit_fee: 520_000,
         warnings: [],
       };
@@ -971,6 +980,33 @@ export function createDemoBackend(): { backend: Backend; controls: DemoControls 
       return delay(listing, 400);
     },
     listListings: () => delay(state.listings),
+    sellingCapacity() {
+      const capacity = demoCapacity();
+      const listings = state.listings
+        .filter((l) => l.status === "active")
+        .map((l) => {
+          const held = DEMO_WALLET.assets.find((a) => a.name === l.asset_name)?.amount ?? 0;
+          const extra = 1 + l.evr_bundle_amount;
+          const listing_max_sats = Math.ceil(l.max_quantity * l.sats_per_unit + extra);
+          const deliverable_sats = Math.min(listing_max_sats, Math.ceil((held / UNIT) * l.sats_per_unit + extra));
+          const sellable_sats = Math.min(deliverable_sats, capacity.largest_single_sats);
+          return {
+            listing_id: l.id,
+            asset_name: l.asset_name,
+            inventory: held,
+            listing_max_sats,
+            deliverable_sats,
+            sellable_sats,
+            limit:
+              sellable_sats < deliverable_sats
+                ? ("lightning" as const)
+                : deliverable_sats < listing_max_sats
+                  ? ("inventory" as const)
+                  : ("listing" as const),
+          };
+        });
+      return delay({ capacity, listings, sellable_sats: Math.max(0, ...listings.map((l) => l.sellable_sats)) });
+    },
     listSales: () => delay(state.sales.map((s) => s.swap)),
     getSale(id) {
       const record = state.sales.find((s) => s.swap.id === id);
@@ -1179,6 +1215,57 @@ export function createDemoBackend(): { backend: Backend; controls: DemoControls 
       state.managed.paid[id] = Date.now();
       emit("swaps");
       return delay({ state: "in_flight" as const, amount_sats: found.swap.price.total_sats, fee_sats: 0, failure: null }, 900);
+    },
+    managedLndCheckPayout(bolt11) {
+      const available = state.settings.lightning_mode === "managed" && state.managed.createdAt !== null;
+      if (!available) {
+        return delay({
+          available: false,
+          can_pay: false,
+          reason: "Choose the built-in Lightning node in Settings and save first.",
+          amount_sats: 0,
+          fee_limit_sats: 0,
+          can_send_sats: null,
+          payee_pubkey: null,
+          description: null,
+          expires_at: null,
+          route: null,
+        });
+      }
+      // The demo reads nothing: any text starting lntb stands in for an
+      // invoice of 25,000 sats.
+      const looksLikeOne = /^lntb[0-9a-z]{20,}$/i.test(bolt11.trim());
+      const amount_sats = 25_000;
+      const fee_limit_sats = Math.max(10, Math.floor(amount_sats / 50));
+      const canSend = state.managed.channels.filter((c) => c.state === "active").reduce((sum, c) => sum + c.can_send_sats, 0);
+      const reason = !looksLikeOne
+        ? "that is not a valid Lightning invoice (demo: any lntb... text is accepted)"
+        : canSend < amount_sats + fee_limit_sats
+          ? `This node's channels can send ${canSend} sats; this invoice needs ${amount_sats} plus up to ${fee_limit_sats} in fees. Coins in the node's on-chain wallet do not count until they are in an open channel.`
+          : null;
+      return delay({
+        available: true,
+        can_pay: reason === null,
+        reason,
+        amount_sats: looksLikeOne ? amount_sats : 0,
+        fee_limit_sats: looksLikeOne ? fee_limit_sats : 0,
+        can_send_sats: canSend,
+        payee_pubkey: looksLikeOne ? "03" + hex(902, 64) : null,
+        description: looksLikeOne ? "demo payout" : null,
+        expires_at: looksLikeOne ? now() + 3600 : null,
+        route: looksLikeOne && reason === null ? { found: true, hops: 2 } : null,
+      });
+    },
+    managedLndPayOut(_bolt11, amountSats) {
+      // Paying out moves the sats to the far side of a channel, which is
+      // exactly where they have to be for the next buyer to pay this node.
+      const channel = state.managed.channels.find((c) => c.state === "active" && c.can_send_sats >= amountSats);
+      if (channel) {
+        channel.can_send_sats -= amountSats;
+        channel.can_receive_sats += amountSats;
+      }
+      emit("status");
+      return delay({ state: "succeeded" as const, amount_sats: amountSats, fee_sats: 3, failure: null }, 900);
     },
     managedLndOpenChannel(peer, localSats, pushSats) {
       const key = peer.split("@")[0];

@@ -9,7 +9,7 @@
 //! | look up invoice | `GET /v1/invoice/{hash}` | `invoices:read` |
 //! | settle | `POST /v2/invoices/settle` | `invoices:write` |
 //! | cancel | `POST /v2/invoices/cancel` | `invoices:write` |
-//! | inbound capacity (optional) | `GET /v1/balance/channels` | `offchain:read` |
+//! | capacity (optional) | `GET /v1/channels` | `offchain:read` |
 //!
 //! None of these can send a payment or move on-chain funds. A macaroon baked
 //! with exactly `info:read invoices:read invoices:write` is sufficient; an
@@ -31,7 +31,7 @@ use rustls::{DigitallySignedStruct, SignatureScheme};
 use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
-use crate::ln::{HoldInvoiceRequest, InvoiceState, InvoiceStatus, Lightning, NodeInfo};
+use crate::ln::{Capacity, HoldInvoiceRequest, InvoiceState, InvoiceStatus, Lightning, NodeInfo};
 
 const SERVICE: &str = "Lightning node";
 
@@ -247,10 +247,15 @@ impl Lightning for LndRest {
         })
     }
 
-    async fn receivable_sats(&self) -> Result<Option<u64>> {
-        match self.call(reqwest::Method::GET, "/v1/balance/channels", None).await? {
-            Ok(v) => Ok(Some(lenient_u64(v.get("remote_balance").and_then(|b| b.get("sat"))))),
-            // The recommended macaroon cannot read balances; that is fine.
+    async fn capacity(&self) -> Result<Option<Capacity>> {
+        match self.call(reqwest::Method::GET, "/v1/channels", None).await? {
+            // Read the channels the same way the built-in node's own list
+            // does, so the two can never disagree. The summary at
+            // `/v1/balance/channels` would be one call lighter but counts
+            // reserves and commitment fees as receivable, which overstates
+            // what a payment could actually bring in.
+            Ok(v) => Ok(Some(Capacity::from_channels(&crate::ln::managed::parse_channels(&v, &Value::Null)))),
+            // The recommended macaroon cannot read channels; that is fine.
             Err(e) if e.message.to_ascii_lowercase().contains("permission denied") => Ok(None),
             Err(e) => Err(e.into_error()),
         }
@@ -263,6 +268,15 @@ impl Lightning for LndRest {
             "memo": req.memo,
             "expiry": req.expiry_secs.to_string(),
             "cltv_expiry": req.cltv_expiry_blocks.to_string(),
+            // Ask LND to add route hints ("Whether this invoice should include
+            // routing hints for private channels"). It adds them only for
+            // channels a payer could not otherwise find: unannounced ones, and
+            // ones whose peer is not a public node. Without them a seller
+            // whose inbound capacity is all in such channels cannot be paid at
+            // all, and that is exactly the kind of channel a liquidity
+            // provider opens. The cost is privacy: a hint names the peer and
+            // the channel to whoever reads the invoice.
+            "private": true,
         });
         let v = self.call_ok(reqwest::Method::POST, "/v2/invoices/hodl", Some(body)).await?;
         v.get("payment_request")
@@ -483,24 +497,59 @@ mod tests {
         // Hash is base64 in bodies, hex in paths; integers are strings.
         assert!(seen[0].contains(&format!("\"hash\":\"{}\"", B64.encode(hash))));
         assert!(seen[0].contains("\"value\":\"135\"") && seen[0].contains("\"cltv_expiry\":\"40\""));
+        // Route hints, or inbound capacity in unannounced channels is unusable.
+        assert!(seen[0].contains("\"private\":true"), "{}", seen[0]);
         assert!(seen[0].to_ascii_lowercase().contains("grpc-metadata-macaroon: 00"));
         assert!(seen[1].starts_with(&format!("GET /v1/invoice/{} ", hex::encode(hash))));
         assert!(seen[3].starts_with("POST /v2/invoices/settle "));
         assert!(seen[3].contains(&B64.encode([1u8; 32])));
     }
 
+    /// One channel opened by the peer (inbound, unannounced, as a liquidity
+    /// provider leaves it), one opened by us (mostly outbound, announced),
+    /// and one that is not active and so cannot carry anything.
+    const CHANNELS: &str = r#"{"channels":[
+        {"active":true,"private":true,"initiator":false,"remote_pubkey":"02bb","channel_point":"aa:0",
+         "capacity":"300000","local_balance":"0","remote_balance":"300000","unsettled_balance":"0",
+         "local_constraints":{"chan_reserve_sat":"3000"},"remote_constraints":{"chan_reserve_sat":"3000"},
+         "fee_per_kw":"2500","commitment_type":"ANCHORS"},
+        {"active":true,"private":false,"initiator":true,"remote_pubkey":"02cc","channel_point":"bb:0",
+         "capacity":"200000","local_balance":"150000","remote_balance":"50000","unsettled_balance":"0",
+         "local_constraints":{"chan_reserve_sat":"2000"},"remote_constraints":{"chan_reserve_sat":"2000"},
+         "fee_per_kw":"2500","commitment_type":"ANCHORS"},
+        {"active":false,"private":false,"initiator":false,"remote_pubkey":"02dd","channel_point":"cc:0",
+         "capacity":"500000","local_balance":"0","remote_balance":"500000","unsettled_balance":"0",
+         "local_constraints":{"chan_reserve_sat":"5000"},"remote_constraints":{"chan_reserve_sat":"5000"},
+         "fee_per_kw":"2500","commitment_type":"ANCHORS"}]}"#;
+
+    #[tokio::test]
+    async fn capacity_counts_what_could_really_move() {
+        let (base, _) = serve(vec![(200, CHANNELS)]).await;
+        let c = LndRest::for_test(&base).capacity().await.unwrap().unwrap();
+        // The peer's channel can bring in all of it but its own reserve, the
+        // commitment fees and the anchors; ours only the 50,000 on their side
+        // less their reserve.
+        assert_eq!(c.receivable_sats, 288_999 + 48_000);
+        assert_eq!(c.largest_single_sats, 288_999, "one payment cannot exceed one channel");
+        assert_eq!(c.sendable_sats, 139_999, "what we could pay out, and so turn back into room to receive");
+        assert_eq!(c.unannounced_sats, 288_999, "all the inbound is in a channel only a route hint reaches");
+        assert_eq!(c.channels, 2, "the offline channel is not counted");
+    }
+
     #[tokio::test]
     async fn optional_balance_and_error_mapping() {
         let (base, _) = serve(vec![
-            (200, r#"{"remote_balance":{"sat":"250000","msat":"250000000"}}"#),
+            (200, CHANNELS),
             (500, r#"{"code":2,"message":"permission denied"}"#),
             (500, r#"{"code":2,"message":"permission denied"}"#),
             (200, r#"{"identity_pubkey":"02aa","alias":"seller\u0007","block_height":2500000,"synced_to_chain":true,"chains":[{"chain":"bitcoin","network":"testnet"}],"version":"0.18.0"}"#),
         ])
         .await;
         let lnd = LndRest::for_test(&base);
-        assert_eq!(lnd.receivable_sats().await.unwrap(), Some(250_000));
-        assert_eq!(lnd.receivable_sats().await.unwrap(), None);
+        assert_eq!(lnd.capacity().await.unwrap().unwrap().channels, 2);
+        // A macaroon that cannot read channels is not an error: capacity is
+        // simply unknown, and the seller is told so rather than warned.
+        assert_eq!(lnd.capacity().await.unwrap(), None);
         let err = lnd.cancel_invoice(&[0u8; 32]).await.unwrap_err().to_string();
         assert!(err.contains("macaroon"), "{err}");
         let info = lnd.info().await.unwrap();

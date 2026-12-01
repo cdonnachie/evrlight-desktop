@@ -6,7 +6,15 @@
 
 import { QRCodeSVG } from "qrcode.react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import type { BitcoinChain, ManagedLndChannel, ManagedLndTransaction, ManagedLndWallet, PeerSuggestion } from "../api/types";
+import type {
+  BitcoinChain,
+  ManagedLndChannel,
+  ManagedLndTransaction,
+  ManagedLndWallet,
+  PaymentInfo,
+  Payout,
+  PeerSuggestion,
+} from "../api/types";
 import { Badge, Callout, ConfirmButton, Copyable, ErrorNote, Fact, Facts, Field, Loading } from "../components/ui";
 import { formatDateTime, formatInteger, formatRelative, formatSats, parseWholeNumber, truncateMiddle } from "../lib/format";
 import {
@@ -333,6 +341,126 @@ function OpenChannel({ wallet, onChanged }: { wallet: ManagedLndWallet; onChange
   );
 }
 
+/**
+ * Paying an invoice out of this node. A seller is paid *into* their channels,
+ * which uses up the room on the far side that let the buyer pay at all. Only
+ * paying somebody moves it back, so this is how a seller who has sold a few
+ * times becomes able to sell again.
+ */
+function PayOut({ onChanged }: { onChanged: () => void }) {
+  const backend = useBackend();
+  const [bolt11, setBolt11] = useState("");
+  const [read, setRead] = useState<Payout | null>(null);
+  const [paid, setPaid] = useState<PaymentInfo | null>(null);
+  const check = useAction((text: string) => backend.managedLndCheckPayout(text));
+  const pay = useAction((text: string, amount: number) => backend.managedLndPayOut(text, amount));
+
+  async function runCheck() {
+    setPaid(null);
+    const result = await check.run(bolt11.trim());
+    setRead(result.ok ? result.value : null);
+  }
+
+  async function runPay() {
+    if (read === null || !read.can_pay) return;
+    const result = await pay.run(bolt11.trim(), read.amount_sats);
+    if (result.ok) {
+      setPaid(result.value);
+      setRead(null);
+      setBolt11("");
+      onChanged();
+    }
+  }
+
+  return (
+    <div className="stack-sm">
+      <span className="field-label">Pay an invoice out of this node</span>
+      <Note>
+        Being paid uses up the room on the far side of a channel and leaves it on yours, so a seller who only ever
+        receives eventually cannot be paid at all. Paying an invoice moves that room back. Any invoice will do: one from
+        another wallet of your own, or something you owe. The amount is read from the invoice and shown before anything
+        is paid. LND picks which channel the payment leaves by, so the room freed up is not necessarily in the channel
+        you had in mind.
+      </Note>
+      <Field label="Lightning invoice" hint="Starts with lntb on testnet. Nothing is paid until you confirm.">
+        {({ id, describedBy }) => (
+          <textarea
+            id={id}
+            className="input mono"
+            rows={3}
+            spellCheck={false}
+            autoComplete="off"
+            value={bolt11}
+            aria-describedby={describedBy}
+            onChange={(e) => {
+              setBolt11(e.target.value);
+              setRead(null);
+            }}
+          />
+        )}
+      </Field>
+      <div>
+        <button type="button" className="btn" disabled={bolt11.trim() === "" || check.busy} onClick={() => void runCheck()}>
+          {check.busy ? "Reading\u2026" : "Read invoice"}
+        </button>
+      </div>
+      {check.error ? (
+        <p className="inline-error" role="alert">
+          {check.error}
+        </p>
+      ) : null}
+      {read !== null ? (
+        <>
+          {read.amount_sats > 0 ? (
+            <Facts>
+              <Fact label="Amount">
+                <span className="num">{formatSats(read.amount_sats)}</span>
+                <span className="sub">plus up to {formatSats(read.fee_limit_sats)} in routing fees</span>
+              </Fact>
+              <Fact label="Pays">
+                {read.payee_pubkey ? <Copyable value={read.payee_pubkey} what="payee key" head={10} tail={6} /> : null}
+                {read.description ? <span className="sub">{read.description}</span> : null}
+              </Fact>
+            </Facts>
+          ) : null}
+          {read.route !== null && !read.route.found ? (
+            <Callout tone="warn" title="This node knows no route to that payee">
+              <p>
+                The payment would probably fail. A channel to a node that can reach the payee is what is missing;
+                attempting it anyway costs nothing but the attempt.
+              </p>
+            </Callout>
+          ) : null}
+          {read.reason ? <p className="small muted">{read.reason}</p> : null}
+          {read.can_pay ? (
+            <div>
+              <ConfirmButton
+                label="Pay invoice"
+                question={`Pay ${formatSats(read.amount_sats)} out of this node, plus up to ${formatSats(read.fee_limit_sats)} in routing fees? This cannot be undone.`}
+                confirmLabel="Pay"
+                busy={pay.busy}
+                onConfirm={() => void runPay()}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {pay.error ? (
+        <p className="inline-error" role="alert">
+          {pay.error}
+        </p>
+      ) : null}
+      {paid !== null ? (
+        <p className={paid.state === "failed" ? "inline-error" : "inline-ok"} role="status">
+          {paid.state === "failed"
+            ? `The payment failed: ${paid.failure ?? "no reason was given"}. Nothing was spent.`
+            : `Paid ${formatSats(paid.amount_sats)}, with ${formatSats(paid.fee_sats)} in fees. About that much room to receive should now be back.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function ConnectPeer({ wallet, onChanged }: { wallet: ManagedLndWallet; onChanged: () => void }) {
   const backend = useBackend();
   const [peer, setPeer] = useState("");
@@ -468,7 +596,10 @@ export function ManagedChannels() {
             </Fact>
             <Fact label="Can receive now">
               <span className="num">{formatSats(w.can_receive_sats)}</span>
-              <span className="sub">The largest sale this node can be paid for is limited by this.</span>
+              <span className="sub">
+                Added up over the channels below. One payment can only use one channel's worth of it unless the buyer's
+                wallet splits the payment, so a single sale is limited by the largest channel, not by this total.
+              </span>
             </Fact>
           </Facts>
           <ChannelRows channels={w.channels} />
@@ -479,6 +610,7 @@ export function ManagedChannels() {
           </Note>
           <OpenChannel wallet={w} onChanged={wallet.reload} />
           <ConnectPeer wallet={w} onChanged={wallet.reload} />
+          <PayOut onChanged={wallet.reload} />
         </Step>
       </ol>
       {wallet.error ? <p className="inline-error" role="alert">The figures above may be out of date. {wallet.error}</p> : null}

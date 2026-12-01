@@ -14,8 +14,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 evrlight-core = { path = "../crates/evrlight-core" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
@@ -23,6 +24,10 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 tracing = "0.1"
 hex = "0.4"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
+
+# Asking Windows not to sleep while a swap is in flight (see `awake.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -767,7 +767,11 @@ mod tests {
         let lnd = LndRest::new(&connection).unwrap();
         let info = until_answering(&m, net, &secrets, &lnd).await;
         assert_eq!(info.network, "regtest");
-        assert_eq!(lnd.receivable_sats().await.unwrap(), Some(0), "the engine's macaroon reads channel balances; there are no channels yet");
+        assert_eq!(
+            lnd.capacity().await.unwrap(),
+            Some(evrlight_core::ln::Capacity::default()),
+            "the engine's macaroon reads channels; there are none yet"
+        );
 
         // The setup screens' view of the node's own money: empty, with an address.
         let wallet = m.wallet(net).await.unwrap();

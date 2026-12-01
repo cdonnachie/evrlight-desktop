@@ -8,8 +8,8 @@ Windows 11 Pro, Rust 1.93.1, Node 24.14.1. How to repeat each tier:
 
 | Tier | What it exercises | Result |
 |---|---|---|
-| 1. Rust unit and scenario tests (no network, no nodes) | 159 in `evrlight-core`, 18 in `src-tauri` | **177 passed, 0 failed** |
-| 2. Frontend unit tests | formatting, labels, stepper and filter logic, built-in node status wording, channel form checks, payment wording, price-suggestion form and ordering, route wording, backup wording, wallet-transaction wording, channel estimate, which rows the Sell screen puts away | **96 passed, 0 failed** |
+| 1. Rust unit and scenario tests (no network, no nodes) | 168 in `evrlight-core`, 21 in `src-tauri`, 19 in `evrlight-sellerd` | **208 passed, 0 failed** |
+| 2. Frontend unit tests | formatting, labels, stepper and filter logic, built-in node status wording, channel form checks, payment wording, price-suggestion form and ordering, route wording, backup wording, wallet-transaction wording, channel estimate, which rows the Sell screen puts away, the buy link, what limits a sale | **101 passed, 0 failed** |
 | 3. Reference implementation's own JavaScript vs. our output | 9 checks, plus decryption in the other direction | **9 of 9 passed; reverse decryption correct** |
 | 4. Real Evrmore Core, regtest: **2.0.0test1** (what testnet runs; "tolls" active) and 1.1.0 | wallet, indexes, consensus, mempool | **7 passed, 0 failed** on 2.0.0test1; 6 of 6 on 1.1.0 before the seventh test existed |
 | 5. Real LND 0.21.8 ×2 on Bitcoin Core 32.1, regtest; with tier 4's Evrmore 2.0.0test1 node and a local relay | hold invoices, payments, TLS, macaroons; complete swap; complete refund; a hold timing out | **7 passed, 0 failed** (the first six also passed on btcd 0.27.0) |
@@ -20,6 +20,8 @@ Windows 11 Pro, Rust 1.93.1, Node 24.14.1. How to repeat each tier:
 | Purchase on the public test networks | one sale, both sides on one computer, 2026-11-29 (see below) | **Completed; verified on chain** |
 | Purchase made from the reference buyer web page, not from this app | one sale, 2026-11-30 (see below) | **Completed; verified on chain** |
 | Purchase between independent parties, or paid from a wallet other than LND | — | **Not run** |
+| `evrlight-sellerd` unattended for a week (procedure in `SELLERD.md`) | — | **Not run** |
+| A refund sent by the keyless watcher against a real chain | — | **Not run** |
 | macOS, Linux | — | **Not run** |
 
 `cargo clippy` over the workspace: no errors; about twenty style warnings left
@@ -641,5 +643,15 @@ the numbers above:
   published there and read back. No status update, replacement or withdrawal
   has been checked on a public relay.
 - No build or test run on macOS or Linux.
-- No long-running or load testing.
+- No long-running or load testing. In particular the headless seller
+  (`evrlight-sellerd`) has not been soak-tested: it has been run against
+  unreachable nodes to check that it keeps going and reports plainly, its
+  configuration, listing reconciliation, lock file, status file and refund
+  decisions are unit-tested, and the refund signed in advance is exercised in
+  a scenario test where the seller never returns — but it has never been left
+  selling to real buyers for a week. The procedure that would settle it is in
+  `SELLERD.md`.
+- The keyless refund watcher has not sent a refund against a real Evrmore
+  node. Its decisions are unit-tested and it has been run end to end against
+  an unreachable node, which is where it stops.
 - No independent review. The same author wrote the code and the tests.

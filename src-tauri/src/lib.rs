@@ -5,12 +5,14 @@
 //! of commands (see `build.rs` and `capabilities/default.json`) and nothing
 //! else: no file system, shell, HTTP or dialog access.
 
+mod awake;
 mod commands;
 mod managed;
 mod profile;
 mod runtime;
 mod secrets;
 mod settings;
+mod tray;
 
 use std::sync::Arc;
 
@@ -44,11 +46,22 @@ pub fn run() {
     tauri::Builder::default()
         // Two copies driving the same swaps would race each other.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // Starting it again while it runs in the tray should bring the
+            // window back rather than appear to do nothing.
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_notification::init())
+        // Closing the window would otherwise end every sale in progress.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                tray::hide_to_tray(window.app_handle());
+            }
+        })
         .setup(move |app| {
             if let Some(profile) = &profile {
                 if let Some(window) = app.get_webview_window("main") {
@@ -68,12 +81,19 @@ pub fn run() {
             let state = AppState::new(app.handle().clone(), Arc::new(Keychain::new(&keychain_service)), paths, managed);
             app.manage(state);
             app.manage(commands::CurrentProfile(profile.clone()));
+            if let Err(e) = tray::install(app.handle()) {
+                // Without the tray there is no way back from a hidden
+                // window, so this is worth saying out loud.
+                tracing::error!("the tray icon could not be created ({e}); closing the window will still not quit");
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();
                 state.start().await;
                 state.supervise_managed_node().await;
             });
+            let watcher = app.handle().clone();
+            tauri::async_runtime::spawn(tray::watch(watcher));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -97,6 +117,7 @@ pub fn run() {
             commands::cancel_listing,
             commands::list_listings,
             commands::list_sales,
+            commands::selling_capacity,
             commands::get_sale,
             commands::list_price_suggestions,
             commands::publish_price_suggestion,
@@ -120,6 +141,8 @@ pub fn run() {
             commands::managed_lnd_open_channel,
             commands::managed_lnd_purchase_payment,
             commands::managed_lnd_pay_purchase,
+            commands::managed_lnd_check_payout,
+            commands::managed_lnd_pay_out,
             commands::reveal_seed,
             commands::confirm_seed_backed_up,
             commands::restore_seed,

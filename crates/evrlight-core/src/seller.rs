@@ -25,7 +25,7 @@ use crate::evr::tx::{self, FundingRequest, HtlcOutputs, HtlcSpend, SpendableOutp
 use crate::evr::wallet::SellerWallet;
 use crate::evr::{format_units, to_base_units, AddressKind, COIN};
 use crate::keys::{public_key_of, random_bytes32, Seed};
-use crate::ln::{HoldInvoiceRequest, InvoiceState, Lightning};
+use crate::ln::{Capacity, HoldInvoiceRequest, InvoiceState, Lightning};
 use crate::network::Network;
 use crate::protocol::messages::{validate_accept, AcceptMessage, AcceptPolicy, Reply};
 use crate::protocol::offer::Offer;
@@ -400,10 +400,107 @@ pub struct ListingPreflight {
     pub evr_balance: u64,
     pub max_price_sats: u64,
     pub min_price_sats: u64,
-    /// Inbound Lightning capacity in sats, when the node allows reading it.
-    pub receivable_sats: Option<u64>,
+    /// What the Lightning node can receive and pay, when it allows reading it.
+    pub capacity: Option<Capacity>,
+    /// The most this listing could actually bring in right now: what the
+    /// wallet can deliver, priced at these terms, and no more than one
+    /// Lightning payment can carry.
+    pub sellable_sats: u64,
     pub estimated_deposit_fee: u64,
     pub warnings: Vec<String>,
+}
+
+/// What the seller could sell right now, listing by listing.
+///
+/// Not a total: each sale is one Lightning payment, so capacity limits every
+/// listing separately rather than being shared out between them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SellingCapacity {
+    pub capacity: Option<Capacity>,
+    pub listings: Vec<ListingCapacity>,
+    /// The largest single sale any live listing could complete now.
+    pub sellable_sats: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ListingCapacity {
+    pub listing_id: String,
+    pub asset_name: String,
+    /// Units of the asset the wallet holds.
+    pub inventory: u64,
+    /// What the largest sale this listing allows would be worth.
+    pub listing_max_sats: u64,
+    /// What the wallet could deliver, priced at this listing's terms.
+    pub deliverable_sats: u64,
+    /// What could be sold now: `deliverable_sats`, limited by what one
+    /// Lightning payment can carry.
+    pub sellable_sats: u64,
+    pub limit: SellingLimit,
+}
+
+/// What holds a listing's next sale back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SellingLimit {
+    /// The listing's own maximum quantity. Nothing is wrong.
+    Listing,
+    /// The wallet does not hold enough of the asset to fill the largest sale.
+    Inventory,
+    /// Lightning cannot receive what the largest sale would charge.
+    Lightning,
+    /// Nothing can be sold: the holding is under the listing's minimum.
+    Nothing,
+    /// Capacity could not be read, so Lightning was not taken into account.
+    Unknown,
+}
+
+/// A refund signed before it is needed, so that it can be left somewhere
+/// else and broadcast by something that holds no keys.
+///
+/// Why this is safe to hand over: it can only pay an address of the seller's
+/// own wallet, and the chain will not accept it before `valid_from_height`,
+/// so a copy in somebody else's hands cannot take anything and cannot be
+/// used early. If the buyer claims instead, it simply becomes a transaction
+/// that spends an output that no longer exists, and every node rejects it.
+///
+/// What it does give away is that this sale happened: the asset, the amount,
+/// the contract and the seller's address.
+///
+/// What it cannot do is change its mind about the fee. It is signed now and
+/// may not be broadcast for hours, and a sharp rise in fees can leave it
+/// unrelayable; `fee` says what it paid so that can be judged.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StandbyRefund {
+    pub swap_id: String,
+    pub network: Network,
+    pub asset_name: String,
+    pub asset_amount: u64,
+    pub evr_amount: u64,
+    /// The deposit whose outputs this spends.
+    pub contract_txid: String,
+    pub asset_vout: u32,
+    pub evr_vout: u32,
+    /// Height from which the chain itself will accept it.
+    pub valid_from_height: u32,
+    /// Height from which it *should* be sent: the same grace period the
+    /// seller's own engine leaves, so that a late claim is not raced.
+    pub broadcast_from_height: u32,
+    pub txid: String,
+    pub tx_hex: String,
+    /// Base units of EVR this pays in fees. Fixed at signing.
+    pub fee: u64,
+    pub made_at: u64,
+}
+
+/// What a sale could be worth at these terms, given what the wallet holds.
+/// Zero when the holding is under the minimum sale quantity, because then no
+/// sale is possible at all.
+fn deliverable_sats(offer: &Offer, held: u64, min_units: u64, max_quantity: f64) -> Result<u64> {
+    if held < min_units {
+        return Ok(0);
+    }
+    let quantity = (held as f64 / crate::evr::COIN as f64).min(max_quantity);
+    Ok(offer.price(quantity)?.total_sats)
 }
 
 impl SellerEngine {
@@ -555,24 +652,115 @@ impl SellerEngine {
             )));
         }
         self.check_lightning().await?;
-        let receivable_sats = self.lightning.receivable_sats().await?;
-        match receivable_sats {
-            Some(r) if r < max_price => warnings.push(format!(
-                "Your Lightning node can currently receive about {r} sats, less than the largest possible sale ({max_price} sats). Larger payments will fail to arrive."
+        let capacity = self.lightning.capacity().await?;
+        match capacity {
+            // One payment cannot cross more channels than the payer chooses
+            // to split it over, so the largest single channel is the figure
+            // that decides whether a sale can be paid for, not the total.
+            Some(c) if c.largest_single_sats < max_price => warnings.push(format!(
+                "Your Lightning node can take about {} sats in one payment, less than the largest possible sale ({max_price} sats). {}",
+                c.largest_single_sats,
+                if c.receivable_sats >= max_price {
+                    "Its channels hold enough between them, so a buyer whose wallet splits a payment across routes can still pay, but one that does not will fail."
+                } else {
+                    "Larger payments will fail to arrive."
+                }
             )),
             None => warnings.push(
                 "Lightning receiving capacity could not be read with the configured macaroon, so it was not checked.".into(),
             ),
             _ => {}
         }
+        let deliverable = deliverable_sats(&probe, asset_balance, min_units, new.max_quantity)?;
         Ok(ListingPreflight {
             asset_balance,
             evr_balance,
             max_price_sats: max_price,
             min_price_sats: min_price,
-            receivable_sats,
+            capacity,
+            sellable_sats: capacity.map_or(deliverable, |c| deliverable.min(c.largest_single_sats)),
             estimated_deposit_fee,
             warnings,
+        })
+    }
+
+    /// What every live listing could sell right now, and what holds each one
+    /// back. Read-only: it asks the wallet and the Lightning node, and
+    /// changes nothing.
+    pub async fn selling_capacity(&self) -> Result<SellingCapacity> {
+        let capacity = match self.lightning.capacity().await {
+            Ok(c) => c,
+            // A node that cannot be reached leaves the figure unknown. Saying
+            // so is the Lightning panel's job, not this one's.
+            Err(e) if e.is_transient() => None,
+            Err(e) => return Err(e),
+        };
+        let mut listings = Vec::new();
+        for listing in self.store.list_active::<Listing>()? {
+            let offer = listing.current_offer(&self.seed).unwrap_or_else(|| listing.offer(&listing.id, &self.seed));
+            let inventory = self.wallet.asset_balance(&listing.asset_name).await?;
+            let min_units = to_base_units(listing.min_quantity)?;
+            let listing_max_sats = offer.price(listing.max_quantity)?.total_sats;
+            let deliverable = deliverable_sats(&offer, inventory, min_units, listing.max_quantity)?;
+            let sellable = capacity.map_or(deliverable, |c| deliverable.min(c.largest_single_sats));
+            let limit = if deliverable == 0 {
+                SellingLimit::Nothing
+            } else if capacity.is_none() {
+                SellingLimit::Unknown
+            } else if sellable < deliverable {
+                SellingLimit::Lightning
+            } else if deliverable < listing_max_sats {
+                SellingLimit::Inventory
+            } else {
+                SellingLimit::Listing
+            };
+            listings.push(ListingCapacity {
+                listing_id: listing.id.clone(),
+                asset_name: listing.asset_name.clone(),
+                inventory,
+                listing_max_sats,
+                deliverable_sats: deliverable,
+                sellable_sats: sellable,
+                limit,
+            });
+        }
+        let sellable_sats = listings.iter().map(|l| l.sellable_sats).max().unwrap_or(0);
+        Ok(SellingCapacity { capacity, listings, sellable_sats })
+    }
+
+    /// Sign a refund for a sale that has a deposit, ready to be kept
+    /// somewhere else (see [`StandbyRefund`]).
+    ///
+    /// Nothing is broadcast and nothing is saved here: the caller decides
+    /// where it goes. Each call takes a fresh address from the wallet, so
+    /// callers that keep one of these should keep the first and not ask
+    /// again.
+    pub async fn standby_refund(&self, swap: &SellerSwap) -> Result<StandbyRefund> {
+        let outs = swap.funding.clone().ok_or_else(|| Error::validation("this sale has no deposit to reclaim"))?;
+        let dest = self.wallet.new_address().await?;
+        let size = tx::htlc_spend_size(&swap.offer.asset_name, dest.kind) as u64;
+        // The fee cannot be raised later, and this may sit unused for hours,
+        // so it is the higher of what the node suggests now and the rate the
+        // network is known to relay at.
+        let rate = self.chain.fee_rate().await?.max(crate::evr::chain::FALLBACK_FEE_RATE);
+        let fee = (size * rate).min(outs.evr_value).max(size * MIN_FEE_RATE);
+        let key = self.seed.seller_refund_key(&swap.offer.offer_id);
+        let refund = tx::build_refund_tx(&swap.htlc, &outs, &dest, &key, fee)?;
+        Ok(StandbyRefund {
+            swap_id: swap.id.clone(),
+            network: self.cfg.network,
+            asset_name: outs.asset_name.clone(),
+            asset_amount: outs.asset_amount,
+            evr_amount: outs.evr_value,
+            contract_txid: outs.txid.to_string(),
+            asset_vout: outs.asset_vout,
+            evr_vout: outs.evr_vout,
+            valid_from_height: swap.htlc.timelock,
+            broadcast_from_height: swap.htlc.timelock + self.cfg.refund_delay_blocks,
+            txid: refund.compute_txid().to_string(),
+            tx_hex: tx::tx_to_hex(&refund),
+            fee,
+            made_at: self.clock.now(),
         })
     }
 

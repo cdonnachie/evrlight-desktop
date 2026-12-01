@@ -22,6 +22,7 @@ import type {
   MarketOffer,
   NewListing,
   PaymentInfo,
+  Payout,
   PeerSuggestion,
   PriceSuggestions,
   Profile,
@@ -31,6 +32,7 @@ import type {
   Quote,
   SaleDetail,
   SellerSwap,
+  SellingCapacity,
   Settings,
   SettingsUpdate,
   WalletAssets,
@@ -72,6 +74,7 @@ export interface Backend {
   cancelListing(id: string): Promise<Listing>;
   listListings(): Promise<Listing[]>;
   listSales(): Promise<SellerSwap[]>;
+  sellingCapacity(): Promise<SellingCapacity>;
   getSale(id: string): Promise<SaleDetail>;
 
   // --- price suggestions (public wishes that commit nobody; not offers) ---
@@ -130,6 +133,14 @@ export interface Backend {
    * paid this way. Only call after an explicit confirmation.
    */
   managedLndPayPurchase(id: string): Promise<PaymentInfo>;
+  /** What paying this invoice out of the built-in node would involve. Moves no funds. */
+  managedLndCheckPayout(bolt11: string): Promise<Payout>;
+  /**
+   * MOVES FUNDS. Pays `bolt11` out of the built-in node's channels, which is how
+   * room to send becomes room to receive again. `amountSats` must be the amount
+   * that was shown and agreed to. Only call after an explicit confirmation.
+   */
+  managedLndPayOut(bolt11: string, amountSats: number): Promise<PaymentInfo>;
 
   // --- backup ---
   /** Returns the application seed as hex. Only call after an explicit user action. */
@@ -176,6 +187,7 @@ export const tauriBackend: Backend = {
   cancelListing: (id) => call("cancel_listing", { id }),
   listListings: () => call("list_listings"),
   listSales: () => call("list_sales"),
+  sellingCapacity: () => call("selling_capacity"),
   getSale: (id) => call("get_sale", { id }),
 
   listPriceSuggestions: () => call("list_price_suggestions"),
@@ -203,6 +215,8 @@ export const tauriBackend: Backend = {
   managedLndOpenChannel: (peer, localSats, pushSats) => call("managed_lnd_open_channel", { peer, localSats, pushSats }),
   managedLndPurchasePayment: (id) => call("managed_lnd_purchase_payment", { id }),
   managedLndPayPurchase: (id) => call("managed_lnd_pay_purchase", { id }),
+  managedLndCheckPayout: (bolt11) => call("managed_lnd_check_payout", { bolt11 }),
+  managedLndPayOut: (bolt11, amountSats) => call("managed_lnd_pay_out", { bolt11, amountSats }),
 
   revealSeed: () => call("reveal_seed"),
   confirmSeedBackedUp: () => call("confirm_seed_backed_up"),

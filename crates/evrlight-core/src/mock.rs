@@ -30,7 +30,7 @@ use crate::evr::tx::{self, SpendableOutput};
 use crate::evr::wallet::SellerWallet;
 use crate::keys::public_key_of;
 use crate::ln::invoice::make_test_invoice;
-use crate::ln::{HoldInvoiceRequest, InvoiceState, InvoiceStatus, Lightning, NodeInfo};
+use crate::ln::{Capacity, HoldInvoiceRequest, InvoiceState, InvoiceStatus, Lightning, NodeInfo};
 use crate::network::Network;
 use crate::protocol::messages::{AcceptMessage, Reply};
 use crate::protocol::offer::Offer;
@@ -501,8 +501,14 @@ struct LnState {
     network: String,
     synced: bool,
     offline: bool,
-    receivable: Option<u64>,
+    capacity: Option<Capacity>,
     settle_calls: u32,
+}
+
+/// Capacity as one announced channel that can receive `sats`, which is the
+/// shape most tests want: a figure, with nothing to say about splitting.
+fn one_channel(sats: u64) -> Capacity {
+    Capacity { receivable_sats: sats, largest_single_sats: sats, sendable_sats: 0, unannounced_sats: 0, channels: 1 }
 }
 
 /// A fake Lightning node that implements the hold-invoice state machine.
@@ -523,7 +529,7 @@ impl MockLightning {
                 network: network.lnd_network_names()[0].to_string(),
                 synced: true,
                 offline: false,
-                receivable: Some(1_000_000),
+                capacity: Some(one_channel(1_000_000)),
                 settle_calls: 0,
             }),
         }
@@ -591,8 +597,13 @@ impl MockLightning {
         self.lock().network = name.to_string();
     }
 
+    /// Set what the node can receive, as a single announced channel.
     pub fn set_receivable(&self, sats: Option<u64>) {
-        self.lock().receivable = sats;
+        self.lock().capacity = sats.map(one_channel);
+    }
+
+    pub fn set_capacity(&self, capacity: Option<Capacity>) {
+        self.lock().capacity = capacity;
     }
 
     fn check_online(s: &LnState) -> Result<()> {
@@ -619,10 +630,10 @@ impl Lightning for MockLightning {
         })
     }
 
-    async fn receivable_sats(&self) -> Result<Option<u64>> {
+    async fn capacity(&self) -> Result<Option<Capacity>> {
         let s = self.lock();
         Self::check_online(&s)?;
-        Ok(s.receivable)
+        Ok(s.capacity)
     }
 
     async fn add_hold_invoice(&self, req: &HoldInvoiceRequest) -> Result<String> {
